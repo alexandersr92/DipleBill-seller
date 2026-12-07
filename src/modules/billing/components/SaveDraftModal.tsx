@@ -61,8 +61,8 @@ export const SaveDraftModal = ({
               {isExistingDraft ? 'Actualizar Borrador' : 'Guardar Venta como Borrador'}
             </AlertDialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              Esta venta se guardará localmente sin descontar stock ni alterar la caja. Podrás
-              retomarla o facturarla en cualquier momento.
+              Esta venta se guardará como borrador sin descontar stock ni alterar la caja. Podrás
+              retomarla desde cualquier equipo autorizado.
             </p>
           </AlertDialogHeader>
 
