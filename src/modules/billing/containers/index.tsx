@@ -222,6 +222,7 @@ const Billing = () => {
     }[]
   >([]);
   const [pendingInvoice, setPendingInvoice] = useState<ISingleInvoice | null>(null);
+  const [loadedProformaId, setLoadedProformaId] = useState<string | null>(null);
 
   const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
   const [sellerSessionMode, setSellerSessionMode] = useState<'AFTER_EACH_SALE' | 'PERSISTENT'>('AFTER_EACH_SALE');
@@ -315,6 +316,14 @@ const Billing = () => {
         const stockWarnings: string[] = [];
         const checkedDetails = await Promise.all(
           invoiceData.invoice_details.map(async (detail: any) => {
+            if (detail.item_type === 'free' || !detail.product_id) {
+              return {
+                detail,
+                match: null,
+                priceToUse: parseFloat(detail.price || 0)
+              };
+            }
+
             try {
               const resp = await getBillingProductsApi({
                 search: detail.sku || detail.product_name,
@@ -403,6 +412,8 @@ const Billing = () => {
         return {
           id: detail.product_id,
           product_id: detail.product_id,
+          item_type: detail.item_type || (detail.product_id ? 'product' : 'free'),
+          description: detail.description || (detail.product_id ? null : detail.product_name),
           sku: detail.sku,
           barcode: detail.barcode || '',
           name: detail.product_name,
@@ -426,6 +437,7 @@ const Billing = () => {
     );
 
     dispatch(loadProductsToBilling(mappedProducts));
+    setLoadedProformaId(invoiceData.id || null);
     setValue('client_id', invoiceData.client_id, { shouldValidate: true });
     setValue('client_name', invoiceData.client_name, { shouldValidate: true });
     setValue('invoice_note', invoiceData.invoice_note || '', { shouldValidate: true });
@@ -497,7 +509,7 @@ const Billing = () => {
     setConfirmSaleOpen(true);
   };
 
-  const handleSaveDraft = (referenceName?: string) => {
+  const handleSaveDraft = async (referenceName?: string) => {
     if (productsSelected.length === 0) {
       toast({
         title: 'No hay productos en la venta',
@@ -516,7 +528,8 @@ const Billing = () => {
     const finalRefName =
       referenceName || activeDraft?.reference_name || values.client_name || undefined;
 
-    const saved = saveDraft({
+    try {
+      const saved = await saveDraft({
       id: activeDraft?.id,
       store_id: storeId || '',
       seller_id: currentUser.sellerId,
@@ -535,18 +548,26 @@ const Billing = () => {
       grand_total,
       total_items,
       reference_name: finalRefName
-    });
+      });
 
-    toast({
-      title: activeDraft ? 'Borrador actualizado' : 'Borrador guardado',
-      description: `El borrador "${saved.reference_name || saved.client_name}" se guardó exitosamente.`,
-      variant: 'success'
-    });
+      toast({
+        title: activeDraft ? 'Borrador actualizado' : 'Borrador guardado',
+        description: `El borrador "${saved.reference_name || saved.client_name}" se guardó exitosamente.`,
+        variant: 'success'
+      });
 
-    setActiveDraft(null);
-    activeDraftRef.current = null;
-    clearForm();
-    setIsSaveDraftModalOpen(false);
+      setActiveDraft(null);
+      activeDraftRef.current = null;
+      setLoadedProformaId(null);
+      clearForm();
+      setIsSaveDraftModalOpen(false);
+    } catch {
+      toast({
+        title: 'No se pudo guardar el borrador',
+        description: 'Verifica la conexión e inténtalo de nuevo.',
+        variant: 'error'
+      });
+    }
   };
 
   useEffect(() => {
@@ -915,6 +936,7 @@ const Billing = () => {
       store_id: storeId!,
       isCredit: finalIsCredit,
       is_proforma: sellType === SELL_TYPES.PROFORMA,
+      proforma_id: sellType === SELL_TYPES.PROFORMA ? undefined : loadedProformaId,
       invoice_status: sellType === SELL_TYPES.PROFORMA ? 'proforma' : undefined,
       payment_method:
         sellType === SELL_TYPES.PROFORMA ? 'PROFORMA' : finalIsCredit ? 'CREDIT' : paymentMethod,

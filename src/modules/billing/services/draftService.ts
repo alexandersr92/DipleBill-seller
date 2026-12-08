@@ -1,12 +1,9 @@
 import { format } from 'date-fns';
 import { IInvoiceProduct, ISingleInvoice } from '@diplebill/core';
 import { db, IOfflineDraft } from '@/modules/offline/db';
+import axiosInstance from '@/helpers/axiosInstance';
 import {
-  cancelInvoiceById,
-  createBillingApi,
   getInvoiceById,
-  getInvoices,
-  replaceInvoiceApi
 } from './billingApi';
 import type { IInvoiceDraft } from '../types/draft';
 
@@ -153,17 +150,15 @@ export const saveDraft = async ({
 
   if (draftId) {
     try {
-      const response = await replaceInvoiceApi(draftId, payload);
-      return response.invoice || response.data || { ...payload, id: draftId };
+      const response = await axiosInstance.put(`/v1/invoices/drafts/${draftId}`, payload);
+      return response.data?.data || response.data || { ...payload, id: draftId };
     } catch {
-      // Si la API no soporta replace para draft, crear uno nuevo
-      const response = await createBillingApi(payload);
-      return response.data || { ...payload, id: draftId };
+      throw new Error('No se pudo actualizar el borrador en el servidor.');
     }
   }
 
-  const response = await createBillingApi(payload);
-  return response.data || payload;
+  const response = await axiosInstance.post('/v1/invoices/drafts', payload);
+  return response.data?.data || response.data || payload;
 };
 
 export const getDrafts = async (storeId: string, isOnline: boolean): Promise<ISingleInvoice[]> => {
@@ -178,15 +173,30 @@ export const getDrafts = async (storeId: string, isOnline: boolean): Promise<ISi
   }
 
   try {
-    const response = await getInvoices({
-      store_id: storeId,
-      invoice_status: 'draft',
-      per_page: 50,
-      sort_by: 'created_at',
-      order: 'desc'
-    } as any);
+    const response = await axiosInstance.get('/v1/invoices/drafts', {
+      params: { store_id: storeId, per_page: 50, sort_by: 'created_at', order: 'desc' }
+    });
 
-    const onlineData = Array.isArray(response?.data) ? response.data : [];
+    const onlineData = Array.isArray(response?.data?.data)
+      ? response.data.data.map((draft: any) => ({
+          ...draft,
+          products: draft.products || (draft.invoice_details || []).map((detail: any) => ({
+            id: detail.id,
+            item_type: detail.item_type || 'product',
+            description: detail.description,
+            product_id: detail.product_id,
+            inventory_id: detail.inventory_id,
+            name: detail.product_name || detail.description || 'Producto',
+            quantity: Number(detail.quantity || 0),
+            price: Number(detail.price || 0),
+            cost: Number(detail.cost || 0),
+            discount: Number(detail.discount || 0),
+            tax: Number(detail.tax || 0),
+            total: Number(detail.total || 0),
+            grand_total: Number(detail.grand_total || 0)
+          }))
+        }))
+      : [];
     const onlineIds = new Set(onlineData.map((d: any) => d.id));
     const uniqueOffline = mappedOffline.filter((d) => !onlineIds.has(d.id));
 
@@ -219,7 +229,7 @@ export const deleteDraft = async (id: string, isOnline: boolean): Promise<void> 
 
   if (isOnline) {
     try {
-      await cancelInvoiceById(id);
+      await axiosInstance.delete(`/v1/invoices/drafts/${id}`);
     } catch (e) {
       if (import.meta.env.DEV) console.warn('Could not delete draft on server:', e);
     }
