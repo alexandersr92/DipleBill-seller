@@ -11,6 +11,8 @@ import InvoicesExport from '../components/InvoicesExport';
 import { format } from 'date-fns';
 import { useDrafts } from '../hooks/useDrafts';
 import { DraftsTable } from '../components/DraftsTable';
+import { getDraftErrorMessage } from '../services/draftService';
+import { toast } from '@/components/hooks/use-toast';
 import axiosInstance from '@/helpers/axiosInstance';
 import { getMetadata, setMetadata, metadataKeys } from '@/modules/offline/db';
 
@@ -28,8 +30,13 @@ const InvoiceList = () => {
   const orgId = useAppSelector((state) => state.userSlice.orgId);
   const [allowProformas, setAllowProformas] = useState<boolean>(false);
   const [allowInvoiceDrafts, setAllowInvoiceDrafts] = useState<boolean>(false);
+  const [viewType, setViewType] = useState<ViewType>('invoices');
 
-  const { drafts, draftsCount, deleteDraft } = useDrafts(store?.id, allowInvoiceDrafts);
+  const { drafts, draftsCount, draftsError, deleteDraft, refreshDrafts } = useDrafts(
+    store?.id,
+    allowInvoiceDrafts,
+    viewType === 'drafts'
+  );
 
   useEffect(() => {
     if (!orgId) return;
@@ -87,7 +94,6 @@ const InvoiceList = () => {
   const [paymentMethod, setPaymentMethod] = useState<string>('');
   const [status, setStatus] = useState<string>('');
   const [showExport, setShowExport] = useState(false);
-  const [viewType, setViewType] = useState<ViewType>('invoices');
 
   useEffect(() => {
     if (viewType === 'proformas' && !allowProformas) {
@@ -369,6 +375,7 @@ const InvoiceList = () => {
                 type="button"
                 onClick={() => {
                   setViewType('drafts');
+                  void refreshDrafts();
                 }}
                 className={`px-3 py-1.5 rounded-md transition-all ${
                   viewType === 'drafts'
@@ -384,7 +391,22 @@ const InvoiceList = () => {
 
       {viewType === 'drafts' ? (
         <div className="py-2">
-          <DraftsTable drafts={drafts} onDeleteDraft={deleteDraft} />
+          {draftsError && (
+            <p role="status" className="mb-2 text-sm text-muted-foreground">
+              No se pudieron cargar los borradores compartidos.
+            </p>
+          )}
+          <DraftsTable drafts={drafts} onDeleteDraft={async (id) => {
+            try {
+              await deleteDraft(id);
+              toast({ title: 'Borrador eliminado', variant: 'default' });
+            } catch (error) {
+              toast({
+                title: getDraftErrorMessage(error, 'No se pudo eliminar el borrador.'),
+                variant: 'error'
+              });
+            }
+          }} />
         </div>
       ) : (
         <>

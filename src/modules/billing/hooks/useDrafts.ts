@@ -1,97 +1,78 @@
-import { useState, useEffect, useCallback } from 'react';
-import { IInvoiceDraft } from '../types/draft';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useAppSelector } from '@/store/hooks';
+import type { IInvoiceDraft } from '../types/draft';
 import {
   draftService,
   DRAFTS_UPDATED_EVENT,
-  getDrafts as getDraftsFromServer,
-  saveDraft as saveDraftToServer,
-  deleteDraft as deleteDraftFromServer
+  getDrafts,
+  getDraftById,
+  saveSharedDraft,
+  deleteDraft as removeDraft
 } from '../services/draftService';
 
-export const useDrafts = (storeId?: string, enabled: boolean = true) => {
-  const [drafts, setDrafts] = useState<IInvoiceDraft[]>(() =>
-    enabled ? draftService.getDrafts(storeId) : []
-  );
+export const useDrafts = (storeId?: string, enabled = true, watching = false) => {
+  const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
+  const [result, setResult] = useState<{
+    storeId: string;
+    drafts: IInvoiceDraft[];
+    hasError: boolean;
+  }>();
+  const requestId = useRef(0);
 
   const refreshDrafts = useCallback(async () => {
-    if (!enabled) {
-      setDrafts([]);
-      return;
-    }
-    const localDrafts = draftService.getDrafts(storeId);
-    setDrafts(localDrafts);
+    const id = ++requestId.current;
+    if (!enabled || !storeId) return;
 
-    if (navigator.onLine) {
-      try {
-        const onlineDrafts = await getDraftsFromServer(storeId || '', true);
-        setDrafts(onlineDrafts as unknown as IInvoiceDraft[]);
-      } catch {
-        // La copia local permite seguir trabajando si el endpoint no responde.
+    try {
+      const drafts = await getDrafts(storeId, isOnline);
+      if (id === requestId.current) setResult({ storeId, drafts, hasError: false });
+    } catch {
+      if (id === requestId.current) {
+        setResult({ storeId, drafts: draftService.getDrafts(storeId), hasError: true });
       }
     }
-  }, [storeId, enabled]);
+  }, [storeId, enabled, isOnline]);
 
   useEffect(() => {
-    if (!enabled) {
-      setDrafts([]);
-      return;
-    }
-
+    if (!enabled || !storeId) return;
     void refreshDrafts();
 
-    const handleUpdate = () => {
-      void refreshDrafts();
-    };
-
+    const handleUpdate = () => void refreshDrafts();
     window.addEventListener(DRAFTS_UPDATED_EVENT, handleUpdate);
     window.addEventListener('storage', handleUpdate);
+    window.addEventListener('focus', handleUpdate);
 
     return () => {
+      requestId.current++;
       window.removeEventListener(DRAFTS_UPDATED_EVENT, handleUpdate);
       window.removeEventListener('storage', handleUpdate);
+      window.removeEventListener('focus', handleUpdate);
     };
-  }, [enabled, refreshDrafts]);
+  }, [enabled, refreshDrafts, storeId]);
 
-  const saveDraft = useCallback(
-    async (
-      draftData: Omit<IInvoiceDraft, 'id' | 'created_at' | 'updated_at'> & {
-        id?: string;
-        created_at?: string;
-      }
-    ) => {
-      const saved = draftService.saveDraft(draftData);
-      if (navigator.onLine) {
-        await saveDraftToServer({
-          draftId: draftData.id ? saved.id : null,
-          draftNumber: saved.reference_name,
-          storeId: saved.store_id,
-          sellerId: saved.seller_id || '',
-          clientId: saved.client_id,
-          clientName: saved.client_name,
-          invoiceNote: saved.invoice_note,
-          products: saved.products,
-          isOnline: true
-        });
-        draftService.deleteDraft(saved.id);
-      }
-      return saved;
-    },
-    []
+  useEffect(() => {
+    if (!enabled || !storeId || !isOnline || !watching) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshDrafts();
+    }, 20_000);
+    return () => window.clearInterval(interval);
+  }, [enabled, isOnline, refreshDrafts, storeId, watching]);
+
+  const findDraft = useCallback(
+    (id: string) =>
+      storeId && enabled ? getDraftById(id, storeId, isOnline) : Promise.resolve(null),
+    [storeId, enabled, isOnline]
   );
 
-  const deleteDraft = useCallback((id: string) => {
-    draftService.deleteDraft(id);
-    if (navigator.onLine) {
-      void deleteDraftFromServer(id, true);
-    }
-  }, []);
-
+  const current = enabled && result?.storeId === storeId ? result : undefined;
+  const drafts = current?.drafts ?? [];
   return {
-    drafts: enabled ? drafts : [],
-    draftsCount: enabled ? drafts.length : 0,
+    drafts,
+    draftsCount: drafts.length,
+    draftsError: current?.hasError ?? false,
     refreshDrafts,
-    saveDraft,
-    deleteDraft,
-    getDraftById: draftService.getDraftById
+    saveDraft: (data: Parameters<typeof saveSharedDraft>[0]) => saveSharedDraft(data, isOnline),
+    deleteDraft: (id: string) => removeDraft(id, isOnline),
+    getDraftById: findDraft
   };
 };

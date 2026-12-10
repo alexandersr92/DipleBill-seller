@@ -1,8 +1,20 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { AxiosHeaders } from 'axios';
 import { db } from '@/modules/offline/db';
-import { draftService, DRAFTS_UPDATED_EVENT } from './draftService';
+import axiosInstance from '@/helpers/axiosInstance';
+import {
+  draftService,
+  DRAFTS_UPDATED_EVENT,
+  getDraftById,
+  getDrafts,
+  saveSharedDraft
+} from './draftService';
 import { IInvoiceProduct } from '@diplebill/core';
+
+vi.mock('@/helpers/axiosInstance', () => ({
+  default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }
+}));
 
 // Polyfill localStorage & window events for the node vitest environment
 const storageMock = (() => {
@@ -74,8 +86,65 @@ const sampleProducts: IInvoiceProduct[] = [
   }
 ];
 
+const now = '2026-12-09T12:00:00Z';
+const sharedDraft = {
+  id: '78360efb-5349-46a2-bd34-2235623bfec1',
+  store_id: 'store-1',
+  seller_id: 'seller-1',
+  seller: 'Vendedor A',
+  client_id: 'client-1',
+  client_name: 'Juan Pérez',
+  invoice_number: 'DFT-260912',
+  reference_name: 'Mostrador 2',
+  is_credit: true,
+  sell_type: 'credito',
+  method: 'CASH',
+  invoice_expiration: '2026-12-31',
+  draft_version: '9286b535-66cb-4229-a6de-0f7f359df714',
+  discount: '10.00',
+  tax: '0.00',
+  grand_total: '90.00',
+  total_items: '2.00',
+  created_at: now,
+  updated_at: now,
+  invoice_details: [
+    {
+      ...sampleProducts[0],
+      item_type: 'product',
+      product_name: 'Cuaderno Universitario',
+      quantity: '2.00',
+      price: '50.00'
+    }
+  ]
+};
+
+const draftInput = {
+  store_id: 'store-1',
+  seller_id: 'seller-1',
+  client_id: 'client-1',
+  client_name: 'Juan Pérez',
+  sell_type: 'credito',
+  isCredit: true,
+  grand_total: 90,
+  discount: 10,
+  total: 100,
+  tax: 0,
+  total_items: 2,
+  products: sampleProducts,
+  reference_name: 'Mostrador 2'
+};
+
+const response = (data: unknown, status = 200) => ({
+  status,
+  data,
+  statusText: '',
+  headers: {},
+  config: { headers: new AxiosHeaders() }
+});
+
 describe('draftService integration & contract', () => {
   beforeEach(async () => {
+    vi.clearAllMocks();
     localStorage.clear();
     await db.delete();
     await db.open();
@@ -263,5 +332,70 @@ describe('draftService integration & contract', () => {
 
     expect(draftService.getDrafts('store-1')).toHaveLength(0);
     expect(draftService.getDraftById(saved.id)).toBeNull();
+  });
+
+  it('abre desde el servidor un borrador de otro vendedor aunque este equipo no tenga copia', async () => {
+    vi.mocked(axiosInstance.get)
+      .mockResolvedValueOnce(response({ data: [sharedDraft], meta: { last_page: 2 } }))
+      .mockResolvedValueOnce(
+        response({ data: [{ ...sharedDraft, id: 'next-draft' }], meta: { last_page: 2 } })
+      )
+      .mockResolvedValueOnce(response({ data: sharedDraft }));
+
+    expect(draftService.getDraftById(sharedDraft.id)).toBeNull();
+    const drafts = await getDrafts('store-1', true);
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]).toMatchObject({
+      reference_name: 'Mostrador 2',
+      seller_name: 'Vendedor A',
+      invoice_expiration: '2026-12-31',
+      isCredit: true,
+      is_shared: true,
+      products: [{ name: 'Cuaderno Universitario', quantity: 2, price: 50 }]
+    });
+    expect(axiosInstance.get).toHaveBeenNthCalledWith(2, '/v1/invoices/drafts', {
+      params: { store_id: 'store-1', page: 2, per_page: 50, sort_by: 'updated_at', order: 'desc' }
+    });
+
+    const loaded = await getDraftById(sharedDraft.id, 'store-1', true);
+    expect(loaded).toEqual(drafts[0]);
+    expect(axiosInstance.get).toHaveBeenLastCalledWith(`/v1/invoices/drafts/${sharedDraft.id}`);
+    vi.mocked(axiosInstance.put).mockResolvedValueOnce(response({ data: sharedDraft }));
+    await saveSharedDraft({ ...loaded!, invoice_note: 'Editado en otra caja' }, true);
+    expect(axiosInstance.put).toHaveBeenCalledWith(
+      `/v1/invoices/drafts/${sharedDraft.id}`,
+      expect.objectContaining({
+        draft_version: sharedDraft.draft_version,
+        invoice_note: 'Editado en otra caja'
+      })
+    );
+  });
+
+  it('conserva un borrador offline si falla la publicación y lo comparte después con el mismo ID', async () => {
+    const local = await saveSharedDraft({ ...draftInput, id: sharedDraft.id }, false);
+    expect(local.is_shared).toBe(false);
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+    vi.mocked(axiosInstance.post).mockRejectedValueOnce(new Error('Sin conexión'));
+    vi.mocked(axiosInstance.get).mockResolvedValueOnce(
+      response({ data: [], meta: { last_page: 1 } })
+    );
+    expect(await getDrafts('store-1', true)).toEqual([local]);
+
+    vi.mocked(axiosInstance.post).mockResolvedValueOnce(response({ data: sharedDraft }, 201));
+    vi.mocked(axiosInstance.get).mockResolvedValueOnce(
+      response({ data: [sharedDraft], meta: { last_page: 1 } })
+    );
+    const synced = await getDrafts('store-1', true);
+    expect(synced).toHaveLength(1);
+    expect(synced[0].is_shared).toBe(true);
+    expect(axiosInstance.post).toHaveBeenCalledTimes(2);
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      '/v1/invoices/drafts',
+      expect.objectContaining({
+        draft_id: local.id,
+        payment_metadata: { draft: expect.objectContaining({ reference_name: 'Mostrador 2' }) }
+      })
+    );
+    expect(draftService.getDraftById(local.id)).toBeNull();
   });
 });

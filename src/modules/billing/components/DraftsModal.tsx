@@ -38,6 +38,7 @@ interface DraftsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   drafts: IInvoiceDraft[];
+  hasLoadError?: boolean;
   activeDraftId?: string | null;
   onContinueDraft: (draft: IInvoiceDraft) => void;
   onInvoiceDraft: (draft: IInvoiceDraft) => void;
@@ -48,6 +49,7 @@ export const DraftsModal = ({
   open,
   onOpenChange,
   drafts,
+  hasLoadError = false,
   activeDraftId,
   onContinueDraft,
   onInvoiceDraft,
@@ -100,7 +102,9 @@ export const DraftsModal = ({
                 <div>
                   <DialogTitle className="text-lg font-bold">Borradores de Ventas</DialogTitle>
                   <DialogDescription className="text-xs text-muted-foreground">
-                    {drafts.length === 0
+                    {hasLoadError
+                      ? 'No se pudieron cargar los borradores compartidos.'
+                      : drafts.length === 0
                       ? 'No hay ventas guardadas en borrador'
                       : `${drafts.length} ${drafts.length === 1 ? 'borrador guardado' : 'borradores guardados'}`}
                   </DialogDescription>
@@ -161,6 +165,7 @@ export const DraftsModal = ({
                             {draft.reference_name || draft.client_name || 'Borrador sin título'}
                           </span>
                           {getSellTypeBadge(draft.sell_type, draft.isCredit)}
+                          {!draft.is_shared && <AppBadge variant="warning">Pendiente de sincronizar</AppBadge>}
                           {isActive && (
                             <span className="text-[10px] bg-amber-500 text-amber-950 font-bold px-1.5 py-0.5 rounded">
                               En pantalla

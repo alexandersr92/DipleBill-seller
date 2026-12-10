@@ -20,6 +20,7 @@ interface SaveDraftModalProps {
   grandTotal: number;
   initialReference?: string;
   isExistingDraft?: boolean;
+  isSaving?: boolean;
 }
 
 export const SaveDraftModal = ({
@@ -30,7 +31,8 @@ export const SaveDraftModal = ({
   totalItems,
   grandTotal,
   initialReference = '',
-  isExistingDraft = false
+  isExistingDraft = false,
+  isSaving = false
 }: SaveDraftModalProps) => {
   const [referenceName, setReferenceName] = useState(initialReference);
 
@@ -42,6 +44,7 @@ export const SaveDraftModal = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSaving) return;
     onSave(referenceName.trim() || undefined);
   };
 
@@ -61,8 +64,8 @@ export const SaveDraftModal = ({
               {isExistingDraft ? 'Actualizar Borrador' : 'Guardar Venta como Borrador'}
             </AlertDialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              Esta venta se guardará como borrador sin descontar stock ni alterar la caja. Podrás
-              retomarla desde cualquier equipo autorizado.
+              Los vendedores de esta tienda podrán retomar el borrador cuando esté sincronizado.
+              Guardarlo no afecta el inventario ni la caja.
             </p>
           </AlertDialogHeader>
 
@@ -97,6 +100,8 @@ export const SaveDraftModal = ({
                 autoFocus
                 placeholder="Ej. Mesa 4, Esperando transferencia, Don Juan..."
                 value={referenceName}
+                maxLength={255}
+                disabled={isSaving}
                 onChange={(e) => setReferenceName(e.target.value)}
                 className="h-9 text-sm"
               />
@@ -107,15 +112,17 @@ export const SaveDraftModal = ({
             <Button
               type="button"
               variant="outline"
+              disabled={isSaving}
               onClick={onCancel}
               className="w-full sm:w-auto h-9 text-xs">
               Cancelar
             </Button>
             <Button
               type="submit"
+              disabled={isSaving}
               className="w-full sm:w-auto h-9 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-amber-950 border-0">
               <FileText className="w-3.5 h-3.5 mr-1.5" />
-              {isExistingDraft ? 'Guardar Cambios' : 'Guardar Borrador'}
+              {isSaving ? 'Guardando…' : isExistingDraft ? 'Guardar Cambios' : 'Guardar Borrador'}
             </Button>
           </AlertDialogFooter>
         </form>

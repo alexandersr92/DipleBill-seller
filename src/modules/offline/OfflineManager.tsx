@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { useToast } from '@/components/hooks/use-toast';
+import { publishPendingDrafts } from '@/modules/billing/services/draftService';
 import { registerConnectivityListeners } from './connectivity';
 import { getUnsyncedCounts } from './offlineInvoice';
 import { runPrecache } from './precache';
@@ -79,6 +80,12 @@ export const OfflineManager = () => {
       await runSync();
     })();
   }, [isSellerAuthenticated, isOnline]);
+
+  useEffect(() => {
+    if (isOnline && isSellerAuthenticated && storeId) {
+      void publishPendingDrafts(storeId).catch(() => undefined);
+    }
+  }, [isOnline, isSellerAuthenticated, storeId]);
 
   // Precalentamiento de caché: al montar (autenticado y online) y cada 10 minutos.
   useEffect(() => {

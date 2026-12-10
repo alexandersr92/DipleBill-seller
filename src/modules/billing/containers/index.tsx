@@ -5,7 +5,7 @@ import ProductTable from '../components/ProductTable';
 import { ConfirmSaleModal } from '../components/ConfirmSaleModal';
 import { CheckClientModal } from '../components/CheckClientModal';
 import { checkSimilarity, isGenericClientName } from '@diplebill/core';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import {
   Store,
@@ -51,7 +51,7 @@ import { billingSchema } from '../helpers/billingSchema';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { Controller, SubmitHandler, useForm } from 'react-hook-form';
 import { InferType } from 'yup';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createBilling, replaceInvoice } from '../services/billingThunks';
 import { IInvoiceProduct, ISingleInvoice, PAYMENT_METHODS } from '@diplebill/core';
@@ -88,6 +88,12 @@ import { nextOfflineNumber, queueOfflineInvoice } from '@/modules/offline/offlin
 import { OfflineStatusBadge } from '@/modules/offline/components/OfflineStatusBadge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useDrafts } from '../hooks/useDrafts';
+import {
+  draftService,
+  getDraftErrorMessage,
+  getSharedDraftLink,
+  shareDraftForCheckout
+} from '../services/draftService';
 import { IInvoiceDraft } from '../types/draft';
 import { DraftsModal } from '../components/DraftsModal';
 import { SaveDraftModal } from '../components/SaveDraftModal';
@@ -95,6 +101,11 @@ import axiosInstance from '@/helpers/axiosInstance';
 import { getMetadata, setMetadata, metadataKeys } from '@/modules/offline/db';
 
 type FormValues = InferType<typeof billingSchema>;
+
+const draftExpirationDate = (value?: string) => {
+  if (!value) return new Date();
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseISO(value) : new Date(value);
+};
 
 // We already have the products in the exact order the cashier typed them
 // (`productsSelected` in Redux). The server response is only consulted for
@@ -139,6 +150,9 @@ const Billing = () => {
   const downloadDialogButtonRef = useRef<HTMLButtonElement>(null);
 
   const { toast } = useToast();
+  const { register, handleSubmit, control, setValue, getValues, watch } = useForm<FormValues>({
+    resolver: yupResolver(billingSchema)
+  });
 
   const currentUser = useAppSelector((state) => state.userSlice);
   const { store, stores } = useAppSelector((state) => state.storeSlice);
@@ -205,13 +219,14 @@ const Billing = () => {
 
   const [isDraftsModalOpen, setIsDraftsModalOpen] = useState(false);
   const [isSaveDraftModalOpen, setIsSaveDraftModalOpen] = useState(false);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const draftSaveInProgress = useRef(false);
+  const draftSubmissionId = useRef<string | null>(null);
   const [activeDraft, setActiveDraft] = useState<IInvoiceDraft | null>(null);
   const activeDraftRef = useRef<IInvoiceDraft | null>(null);
 
-  const { drafts, draftsCount, saveDraft, deleteDraft, getDraftById } = useDrafts(
-    storeId || undefined,
-    allowInvoiceDrafts
-  );
+  const { drafts, draftsCount, draftsError, refreshDrafts, saveDraft, deleteDraft, getDraftById } =
+    useDrafts(storeId || undefined, allowInvoiceDrafts, isDraftsModalOpen);
 
   const [isPriceDialogOpen, setIsPriceDialogOpen] = useState(false);
   const [priceDiscrepancies, setPriceDiscrepancies] = useState<
@@ -470,46 +485,59 @@ const Billing = () => {
     setPriceDiscrepancies([]);
   };
 
-  const handleLoadDraft = (draft: IInvoiceDraft) => {
-    dispatch(loadProductsToBilling(draft.products));
-    setValue('client_id', draft.client_id, { shouldValidate: true });
-    setValue('client_name', draft.client_name, { shouldValidate: true });
-    setValue('invoice_note', draft.invoice_note || '', { shouldValidate: true });
-    setValue('isCredit', draft.isCredit, { shouldValidate: true });
-    if (draft.payment_method) {
-      setValue('payment_method', draft.payment_method, { shouldValidate: true });
-    }
-    if (draft.invoice_expiration) {
-      setValue('invoice_expiration', draft.invoice_expiration, { shouldValidate: true });
-    }
-    setIsClientSelected(!!draft.client_id);
-    setSellType(draft.sell_type || (draft.isCredit ? SELL_TYPES.CREDITO : SELL_TYPES.CONTADO));
-    setActiveDraft(draft);
-    activeDraftRef.current = draft;
+  const handleLoadDraft = useCallback(
+    (draft: IInvoiceDraft) => {
+      if (reduxStore.getState().billingSlice.isEditing) dispatch(cancelEditingInvoice());
+      setLoadedProformaId(null);
+      saleReferenceRef.current = null;
+      dispatch(loadProductsToBilling(draft.products));
+      setValue('client_id', draft.client_id, { shouldValidate: true });
+      setValue('client_name', draft.client_name, { shouldValidate: true });
+      setValue('invoice_note', draft.invoice_note || '', { shouldValidate: true });
+      setValue('isCredit', draft.isCredit, { shouldValidate: true });
+      setValue('payment_method', draft.payment_method || PAYMENT_METHODS.EFECTIVO, {
+        shouldValidate: true
+      });
+      setValue('invoice_expiration', draftExpirationDate(draft.invoice_expiration).toString(), {
+        shouldValidate: true
+      });
+      setIsClientSelected(!!draft.client_id);
+      setSellType(draft.sell_type || (draft.isCredit ? SELL_TYPES.CREDITO : SELL_TYPES.CONTADO));
+      setActiveDraft(draft);
+      activeDraftRef.current = draft;
 
-    toast({
-      title: 'Borrador cargado',
-      description: `Se cargó el borrador "${draft.reference_name || draft.client_name}" (${draft.products.length} productos).`,
-      variant: 'success'
-    });
-  };
+      toast({
+        title: 'Borrador cargado',
+        description: `Se cargó el borrador "${draft.reference_name || draft.client_name}" (${draft.products.length} productos).`,
+        variant: 'success'
+      });
+    },
+    [dispatch, setValue, toast]
+  );
 
-  const handleInvoiceDraft = (draft: IInvoiceDraft) => {
-    handleLoadDraft(draft);
-    const dateExp = draft.invoice_expiration ? new Date(draft.invoice_expiration) : new Date();
-    setPendingFormValues({
-      client_id: draft.client_id,
-      client_name: draft.client_name,
-      invoice_note: draft.invoice_note || '',
-      isCredit: draft.isCredit,
-      payment_method: draft.payment_method || PAYMENT_METHODS.EFECTIVO,
-      invoice_date: new Date().toString(),
-      invoice_expiration: dateExp.toString()
-    } as any);
-    setConfirmSaleOpen(true);
-  };
+  const handleInvoiceDraft = useCallback(
+    (draft: IInvoiceDraft) => {
+      handleLoadDraft(draft);
+      setPendingFormValues({
+        client_id: draft.client_id,
+        client_name: draft.client_name,
+        invoice_note: draft.invoice_note || '',
+        isCredit: draft.isCredit,
+        payment_method: draft.payment_method || PAYMENT_METHODS.EFECTIVO,
+        invoice_date: new Date().toString(),
+        invoice_expiration: draftExpirationDate(draft.invoice_expiration).toString()
+      });
+      setConfirmSaleOpen(true);
+    },
+    [handleLoadDraft]
+  );
 
   const handleSaveDraft = async (referenceName?: string) => {
+    if (draftSaveInProgress.current) return;
+    if (!storeId || (activeDraft && activeDraft.store_id !== storeId)) {
+      toast({ title: 'Selecciona la tienda del borrador para guardarlo.', variant: 'error' });
+      return;
+    }
     if (productsSelected.length === 0) {
       toast({
         title: 'No hay productos en la venta',
@@ -528,31 +556,39 @@ const Billing = () => {
     const finalRefName =
       referenceName || activeDraft?.reference_name || values.client_name || undefined;
 
+    draftSaveInProgress.current = true;
+    setIsSavingDraft(true);
     try {
+      draftSubmissionId.current ??= crypto.randomUUID();
       const saved = await saveDraft({
-      id: activeDraft?.id,
-      store_id: storeId || '',
-      seller_id: currentUser.sellerId,
-      seller_name: currentUser.sellerName,
-      client_id: values.client_id || null,
-      client_name: values.client_name || 'EVENTUAL',
-      invoice_note: values.invoice_note || '',
-      sell_type: sellType,
-      isCredit: sellType === SELL_TYPES.CREDITO,
-      payment_method: values.payment_method || PAYMENT_METHODS.EFECTIVO,
-      invoice_expiration: values.invoice_expiration || '',
-      products: productsSelected,
-      total,
-      discount,
-      tax: 0,
-      grand_total,
-      total_items,
-      reference_name: finalRefName
+        id: activeDraft?.id ?? draftSubmissionId.current,
+        is_shared: activeDraft?.is_shared,
+        draft_version: activeDraft?.draft_version,
+        created_at: activeDraft?.created_at,
+        store_id: storeId,
+        seller_id: activeDraft?.seller_id || currentUser.sellerId,
+        seller_name: activeDraft?.seller_name || currentUser.sellerName,
+        client_id: values.client_id || null,
+        client_name: values.client_name || 'EVENTUAL',
+        invoice_note: values.invoice_note || '',
+        sell_type: sellType,
+        isCredit: sellType === SELL_TYPES.CREDITO,
+        payment_method: values.payment_method || PAYMENT_METHODS.EFECTIVO,
+        invoice_expiration: values.invoice_expiration || '',
+        products: productsSelected,
+        total,
+        discount,
+        tax: 0,
+        grand_total,
+        total_items,
+        reference_name: finalRefName
       });
 
       toast({
         title: activeDraft ? 'Borrador actualizado' : 'Borrador guardado',
-        description: `El borrador "${saved.reference_name || saved.client_name}" se guardó exitosamente.`,
+        description: saved.is_shared
+          ? 'Los vendedores de esta tienda ya pueden abrirlo.'
+          : 'Guardado en este equipo. Se compartirá al recuperar la conexión.',
         variant: 'success'
       });
 
@@ -561,63 +597,77 @@ const Billing = () => {
       setLoadedProformaId(null);
       clearForm();
       setIsSaveDraftModalOpen(false);
-    } catch {
+    } catch (error) {
       toast({
         title: 'No se pudo guardar el borrador',
-        description: 'Verifica la conexión e inténtalo de nuevo.',
+        description: getDraftErrorMessage(error, 'Verifica la conexión e inténtalo de nuevo.'),
         variant: 'error'
       });
+    } finally {
+      draftSaveInProgress.current = false;
+      setIsSavingDraft(false);
     }
   };
 
   useEffect(() => {
-    if (!draftIdParam || !isSettingsLoaded) return;
+    if (!draftIdParam || !isSettingsLoaded || !storeId) return;
 
+    const clearDraftParams = () =>
+      setSearchParams(
+        (params) => {
+          const next = new URLSearchParams(params);
+          next.delete('draft_id');
+          next.delete('action');
+          return next;
+        },
+        { replace: true }
+      );
     if (!allowInvoiceDrafts) {
       toast({
         title: 'Acción no permitida',
         description: 'Los borradores no están habilitados para esta organización.',
         variant: 'error'
       });
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('draft_id');
-      nextParams.delete('action');
-      setSearchParams(nextParams);
+      clearDraftParams();
       return;
     }
 
-    const draft = getDraftById(draftIdParam);
-    if (draft) {
-      handleLoadDraft(draft);
-
-      if (draftActionParam === 'checkout') {
-        const dateExp = draft.invoice_expiration ? new Date(draft.invoice_expiration) : new Date();
-        setTimeout(() => {
-          setPendingFormValues({
-            client_id: draft.client_id,
-            client_name: draft.client_name,
-            invoice_note: draft.invoice_note || '',
-            isCredit: draft.isCredit,
-            payment_method: draft.payment_method || PAYMENT_METHODS.EFECTIVO,
-            invoice_date: new Date().toString(),
-            invoice_expiration: dateExp.toString()
-          } as any);
-          setConfirmSaleOpen(true);
-        }, 150);
-      }
-    } else {
-      toast({
-        title: 'Borrador no encontrado',
-        description: 'El borrador solicitado ya no existe o fue eliminado.',
-        variant: 'error'
+    let cancelled = false;
+    void getDraftById(draftIdParam)
+      .then((draft) => {
+        if (cancelled) return;
+        if (!draft) throw new Error('No se encontró en este equipo. Verifica la conexión.');
+        if (draftActionParam === 'checkout') handleInvoiceDraft(draft);
+        else handleLoadDraft(draft);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        toast({
+          title: 'No se pudo abrir el borrador',
+          description: getDraftErrorMessage(error, 'Verifica la conexión e inténtalo de nuevo.'),
+          variant: 'error'
+        });
+        void refreshDrafts();
+      })
+      .finally(() => {
+        if (!cancelled) clearDraftParams();
       });
-    }
-
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('draft_id');
-    nextParams.delete('action');
-    setSearchParams(nextParams);
-  }, [draftIdParam, draftActionParam]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    draftIdParam,
+    draftActionParam,
+    isSettingsLoaded,
+    storeId,
+    allowInvoiceDrafts,
+    getDraftById,
+    handleInvoiceDraft,
+    handleLoadDraft,
+    refreshDrafts,
+    setSearchParams,
+    toast
+  ]);
 
   const focusElement = (element?: HTMLElement | null) => {
     if (!element) return;
@@ -684,9 +734,6 @@ const Billing = () => {
     focusElement(clientTriggerRef.current);
   }, []);
 
-  const { register, handleSubmit, control, setValue, getValues, watch } = useForm<FormValues>({
-    resolver: yupResolver(billingSchema)
-  });
   const invoiceNoteField = register('invoice_note');
 
   useEffect(() => {
@@ -769,6 +816,7 @@ const Billing = () => {
     // La venta se completó (o se limpió el carrito): la próxima venta acuña una
     // referencia nueva.
     saleReferenceRef.current = null;
+    draftSubmissionId.current = null;
     setActiveDraft(null);
     activeDraftRef.current = null;
   };
@@ -860,7 +908,7 @@ const Billing = () => {
     });
 
     if (activeDraftRef.current) {
-      deleteDraft(activeDraftRef.current.id);
+      draftService.deleteDraft(activeDraftRef.current.id);
       activeDraftRef.current = null;
       setActiveDraft(null);
     }
@@ -908,6 +956,24 @@ const Billing = () => {
       return;
     }
 
+    const submittedDraft = activeDraftRef.current;
+    const isOnline = reduxStore.getState().offlineSlice.isOnline;
+    if (submittedDraft && submittedDraft.store_id !== storeId) {
+      toast({ title: 'Selecciona la tienda del borrador para facturarlo.', variant: 'error' });
+      return;
+    }
+    if (
+      !isOnline &&
+      submittedDraft &&
+      (getSharedDraftLink(submittedDraft) || !draftService.getDraftById(submittedDraft.id))
+    ) {
+      toast({
+        title: 'Conéctate a internet para facturar este borrador compartido.',
+        variant: 'error'
+      });
+      return;
+    }
+
     setIsSubmittingSale(true);
     const values = pendingFormValues;
     const dateExp = values.invoice_expiration ? new Date(values.invoice_expiration) : new Date();
@@ -921,12 +987,13 @@ const Billing = () => {
     const finalIsCredit =
       isCreditSale !== undefined ? isCreditSale : sellType === SELL_TYPES.CREDITO;
 
+    saleReferenceRef.current ??= crypto.randomUUID();
     const invoice: any = {
       ...invoiceCreated,
       // Idempotencia: MISMA referencia en todos los reintentos de esta venta
       // (acuñada al abrir la confirmación). El backend deduplica por uuid, así
       // que un reintento tras un error no crea una factura duplicada.
-      offline_reference: saleReferenceRef.current ?? crypto.randomUUID(),
+      offline_reference: saleReferenceRef.current,
       source: 'POS',
       client_id:
         invoiceCreated.client_id === '--' || !invoiceCreated.client_id
@@ -954,8 +1021,6 @@ const Billing = () => {
         cost: product.cost ?? 0
       }))
     };
-
-    const isOnline = reduxStore.getState().offlineSlice.isOnline;
 
     if (!isOnline) {
       try {
@@ -986,6 +1051,9 @@ const Billing = () => {
 
         dispatch(cancelEditingInvoice());
       } else {
+        if (submittedDraft) {
+          Object.assign(invoice, await shareDraftForCheckout(submittedDraft));
+        }
         const response = await dispatch(createBilling(invoice as any)).unwrap();
         orderedInvoice = buildInvoiceDetailsFromSelectedProducts(response.data, productsSelected);
 
@@ -995,11 +1063,7 @@ const Billing = () => {
         });
       }
 
-      if (activeDraftRef.current) {
-        deleteDraft(activeDraftRef.current.id);
-        activeDraftRef.current = null;
-        setActiveDraft(null);
-      }
+      if (submittedDraft) void refreshDrafts();
 
       clearForm();
       setIsOpenDialogAfterInvoice(true);
@@ -1010,7 +1074,7 @@ const Billing = () => {
       // La red se cayó a mitad del envío: encolar offline. Es seguro aunque el
       // servidor haya alcanzado a recibir el POST, porque la sincronización
       // reutiliza el mismo offline_reference y el backend deduplica.
-      if (axios.isAxiosError(error) && !error.response && !isEditing) {
+      if (axios.isAxiosError(error) && !error.response && !isEditing && !submittedDraft) {
         await handleOfflineSale(invoice, finalIsCredit);
         return;
       }
@@ -1041,7 +1105,12 @@ const Billing = () => {
         toast({
           title: isEditing
             ? 'Hubo un error al reemplazar la factura!'
-            : 'Hubo un error al realizar la venta!',
+            : submittedDraft
+              ? getDraftErrorMessage(
+                  error,
+                  'No se pudo confirmar la venta del borrador. Revisa la conexión y vuelve a intentarlo.'
+                )
+              : 'Hubo un error al realizar la venta!',
           variant: 'error'
         });
       }
@@ -1387,7 +1456,10 @@ const Billing = () => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsDraftsModalOpen(true)}
+              onClick={() => {
+                setIsDraftsModalOpen(true);
+                void refreshDrafts();
+              }}
               className="h-9 px-2.5 text-xs font-semibold gap-1.5 border-border hover:bg-muted shadow-xs">
               <FileText className="w-3.5 h-3.5 text-amber-500" />
               <span className="hidden sm:inline">Borradores</span>
@@ -1713,19 +1785,24 @@ const Billing = () => {
           open={isDraftsModalOpen}
           onOpenChange={setIsDraftsModalOpen}
           drafts={drafts}
+          hasLoadError={draftsError}
           activeDraftId={activeDraft?.id}
-          onContinueDraft={handleLoadDraft}
-          onInvoiceDraft={handleInvoiceDraft}
-          onDeleteDraft={(id) => {
-            deleteDraft(id);
-            if (activeDraft?.id === id) {
-              setActiveDraft(null);
-              activeDraftRef.current = null;
+          onContinueDraft={(draft) => setSearchParams({ draft_id: draft.id })}
+          onInvoiceDraft={(draft) => setSearchParams({ draft_id: draft.id, action: 'checkout' })}
+          onDeleteDraft={async (id) => {
+            try {
+              await deleteDraft(id);
+              if (activeDraftRef.current?.id === id) {
+                setActiveDraft(null);
+                activeDraftRef.current = null;
+              }
+              toast({ title: 'Borrador eliminado', variant: 'default' });
+            } catch (error) {
+              toast({
+                title: getDraftErrorMessage(error, 'No se pudo eliminar el borrador.'),
+                variant: 'error'
+              });
             }
-            toast({
-              title: 'Borrador eliminado',
-              variant: 'default'
-            });
           }}
         />
       )}
@@ -1733,13 +1810,16 @@ const Billing = () => {
       {allowInvoiceDrafts && (
         <SaveDraftModal
           open={isSaveDraftModalOpen}
-          onCancel={() => setIsSaveDraftModalOpen(false)}
+          onCancel={() => {
+            if (!draftSaveInProgress.current) setIsSaveDraftModalOpen(false);
+          }}
           onSave={handleSaveDraft}
           clientName={getValues('client_name') || 'EVENTUAL'}
           totalItems={productsSelected.reduce((acc, p) => acc + (p.quantity || 0), 0)}
           grandTotal={productsSelected.reduce((acc, p) => acc + (p.grand_total || 0), 0)}
           initialReference={activeDraft?.reference_name || ''}
           isExistingDraft={!!activeDraft}
+          isSaving={isSavingDraft}
         />
       )}
 
