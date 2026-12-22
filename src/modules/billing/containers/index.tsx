@@ -1002,6 +1002,7 @@ const Billing = () => {
       invoice_date: format(new Date(), 'yyyy-MM-dd'),
       store_id: storeId!,
       isCredit: finalIsCredit,
+      init_payment: finalIsCredit ? invoiceCreated.init_payment : 0,
       is_proforma: sellType === SELL_TYPES.PROFORMA,
       proforma_id: sellType === SELL_TYPES.PROFORMA ? undefined : loadedProformaId,
       invoice_status: sellType === SELL_TYPES.PROFORMA ? 'proforma' : undefined,
