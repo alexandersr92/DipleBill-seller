@@ -46,10 +46,10 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
       if (initialItem) {
         setDescription(initialItem.description || initialItem.name || '');
         setQuantity(initialItem.quantity ? initialItem.quantity.toString() : '1');
-        setCost(initialItem.cost !== undefined ? initialItem.cost.toString() : '0');
-        setPrice(initialItem.price !== undefined ? initialItem.price.toString() : '0');
-        setDiscount(initialItem.discount !== undefined ? initialItem.discount.toString() : '0');
-        setTax(initialItem.tax !== undefined ? initialItem.tax.toString() : '0');
+        setCost(initialItem.cost != null ? initialItem.cost.toString() : '0');
+        setPrice(initialItem.price != null ? initialItem.price.toString() : '0');
+        setDiscount(initialItem.discount != null ? initialItem.discount.toString() : '0');
+        setTax(initialItem.tax != null ? initialItem.tax.toString() : '0');
       } else {
         setDescription('');
         setQuantity('1');
@@ -63,6 +63,7 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
 
     const trimmedDesc = description.trim();
     if (!trimmedDesc) {
@@ -122,7 +123,15 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        aria-describedby={undefined}
+        className="sm:max-w-md [&_input]:min-h-11 [&_input]:text-base"
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (/^F[1-4]$/.test(event.key) || (event.shiftKey && event.key === 'Enter')) {
+            event.preventDefault();
+          }
+        }}>
         <DialogHeader>
           <DialogTitle>
             {initialItem ? 'Editar concepto libre' : 'Agregar concepto libre'}
@@ -151,6 +160,7 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
               <Input
                 id="free-item-qty"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 min="0.01"
                 value={quantity}
@@ -165,6 +175,7 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
               <Input
                 id="free-item-cost"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 min="0"
                 value={cost}
@@ -184,6 +195,7 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
               <Input
                 id="free-item-price"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 min="0"
                 value={price}
@@ -198,6 +210,7 @@ export const FreeInvoiceItemModal: React.FC<FreeInvoiceItemModalProps> = ({
               <Input
                 id="free-item-discount"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 min="0"
                 value={discount}

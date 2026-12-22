@@ -36,7 +36,7 @@ export function DataTablePagination<TData>({
   return (
     <div className="flex items-center justify-between px-2">
       <div className="flex-1 text-sm text-muted-foreground"></div>
-      <div className="flex items-center space-x-6 lg:space-x-8">
+      <div className="flex flex-wrap items-center justify-end gap-3 lg:gap-8">
         <div className="flex items-center space-x-2">
           <p className="text-sm font-medium">Filas</p>
           <Select

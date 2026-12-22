@@ -61,7 +61,7 @@
     --offline-accent-foreground: 0 0% 100%;
     --offline-accent-soft: 38 100% 97%;
     --top-bar-height: 3.5rem;
-    --bottom-nav-height: 4rem;
+    --bottom-nav-height: calc(4rem + env(safe-area-inset-bottom, 0px));
   }
 
   .dark {
@@ -113,7 +113,7 @@
     --offline-accent-foreground: 222.2 84% 4.9%;
     --offline-accent-soft: 38 40% 15%;
     --top-bar-height: 3.5rem;
-    --bottom-nav-height: 4rem;
+    --bottom-nav-height: calc(4rem + env(safe-area-inset-bottom, 0px));
   }
 
   [data-sell-type='credito'] {
@@ -196,5 +196,12 @@
 
   .animate-shake {
     animation: shake 0.4s ease-in-out;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 1366px) {
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+    font-size: 16px;
+    min-height: 44px;
   }
 }

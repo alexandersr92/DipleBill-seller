@@ -256,18 +256,17 @@ const ProductTable = ({
     const summary = productsSelected.reduce(
       (acc, product) => ({
         totalQuantity: acc.totalQuantity + (product.quantity || 0),
-        total: acc.total + (product.total || 0),
-        grandTotal: acc.grandTotal + (product.grand_total || 0)
+        grandTotal: acc.grandTotal + Number(product.grand_total ?? product.total ?? 0)
       }),
-      { totalQuantity: 0, total: 0, grandTotal: 0 }
+      { totalQuantity: 0, grandTotal: 0 }
     );
 
     setOrderSummary((prevOrderSummary) => ({
       totalQuantity: summary.totalQuantity,
-      total: summary.total,
+      total: summary.grandTotal,
       totalDiscount: prevOrderSummary.totalDiscount,
       grandTotal:
-        summary.total - (prevOrderSummary.init_payment ?? 0) - prevOrderSummary.totalDiscount,
+        Math.max(summary.grandTotal - (prevOrderSummary.init_payment ?? 0) - prevOrderSummary.totalDiscount, 0),
       init_payment: prevOrderSummary.init_payment
     }));
   };
@@ -340,6 +339,10 @@ const ProductTable = ({
 
   useEffect(() => {
     if (!pendingFocusProductId) return;
+    if (isFreeModalOpen) {
+      setPendingFocusProductId(null);
+      return;
+    }
 
     const targetProduct = [...productsSelected]
       .reverse()
@@ -355,17 +358,17 @@ const ProductTable = ({
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [pendingFocusProductId, productsSelected]);
+  }, [pendingFocusProductId, productsSelected, isFreeModalOpen]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-5 gap-3 lg:gap-4 lg:items-stretch flex-grow min-h-0 overflow-y-auto lg:overflow-hidden lg:h-full">
+    <div className="grid grid-cols-1 auto-rows-max lg:auto-rows-fr lg:grid-cols-[minmax(0,1fr)_minmax(280px,22%)] gap-3 lg:gap-4 lg:items-stretch flex-grow min-h-0 overflow-y-auto lg:overflow-hidden lg:h-full">
       {/* Columna Izquierda: Entradas generales + Tabla de productos (80% ancho) */}
-      <div className="lg:col-span-4 flex flex-col gap-2.5 lg:h-full lg:overflow-hidden min-h-0">
+      <div className="min-w-0 flex flex-col gap-2.5 lg:h-full lg:overflow-y-auto lg:min-h-0">
         {/* Render general inputs */}
         {headerContent}
 
         {/* Card de la tabla de productos */}
-        <div className="flex-grow overflow-hidden flex flex-col relative rounded-md shadow-xs p-3 border bg-card min-h-[45vh] lg:min-h-0 before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md">
+        <div className="flex-grow overflow-hidden flex flex-col relative rounded-md shadow-xs p-3 border bg-card h-[50dvh] min-h-[300px] lg:h-auto lg:min-h-[200px] before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md">
           {/* Search header (Filtro / Eliminar seleccionados) */}
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 flex-shrink-0 mb-3">
             <div className="w-full sm:w-3/5 lg:w-1/2 xl:max-w-lg relative z-20 flex items-center gap-2">
@@ -386,7 +389,7 @@ const ProductTable = ({
                     setEditingFreeItem(null);
                     setIsFreeModalOpen(true);
                   }}
-                  className="flex items-center gap-1.5 border-dashed border-primary/60 text-primary hover:bg-primary/5 h-9 shrink-0 font-medium"
+                  className="flex items-center gap-1.5 border-dashed border-primary/60 text-primary hover:bg-primary/5 min-h-11 shrink-0 font-medium"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span className="hidden sm:inline">Concepto libre</span>
@@ -431,13 +434,13 @@ const ProductTable = ({
                       }
                     />
                   </TableHead>
-                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[140px] h-8">
+                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[140px] hidden 2xl:table-cell h-8">
                     Código de barra
                   </TableHead>
-                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[160px] h-8">
+                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[160px] hidden 2xl:table-cell h-8">
                     SKU
                   </TableHead>
-                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider min-w-[180px] h-8">
+                  <TableHead className="text-muted-foreground py-1.5 px-2 text-xs font-semibold uppercase tracking-wider min-w-[120px] xl:min-w-[180px] h-8">
                     Producto
                   </TableHead>
                   <TableHead className="w-[160px] text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider h-8">
@@ -464,15 +467,15 @@ const ProductTable = ({
                         onClick={() => handleCheckboxChange(product.temp_id ?? '')}
                       />
                     </TableCell>
-                    <TableCell className="font-mono text-muted-foreground py-1 px-2 text-xs">
+                    <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
                       {product.barcode || '--'}
                     </TableCell>
-                    <TableCell className="font-mono text-muted-foreground py-1 px-2 text-xs">
+                    <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
                       {product.sku || '--'}
                     </TableCell>
                     <TableCell className="py-1 px-2 text-xs">
                       <div className="flex items-center gap-1.5">
-                        <div className="font-semibold text-foreground leading-tight truncate max-w-[220px]">
+                        <div className="font-semibold text-foreground leading-tight truncate max-w-[145px] xl:max-w-[220px]">
                           {product.name || product.description}
                         </div>
                         {product.item_type === 'free' && (
@@ -480,6 +483,9 @@ const ProductTable = ({
                             Concepto libre
                           </span>
                         )}
+                      </div>
+                      <div className="max-w-[180px] truncate text-xs text-muted-foreground 2xl:hidden">
+                        {[product.sku, product.barcode].filter(Boolean).join(' · ')}
                       </div>
                       {product.inventory_name && (
                         <div className="text-[10px] text-muted-foreground font-medium truncate">
@@ -574,7 +580,7 @@ const ProductTable = ({
                             setIsFreeModalOpen(true);
                           }}
                           variant={'ghost'}
-                          className="hover:bg-amber-500 hover:text-white text-amber-600 w-7 h-7 p-0 rounded-md transition-colors"
+                          className="hover:bg-amber-500 hover:text-white text-amber-600 w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
                           title="Editar concepto libre">
                           <Edit2 strokeWidth="1.5" className="w-4 h-4" />
                         </Button>
@@ -584,7 +590,7 @@ const ProductTable = ({
                         tabIndex={-1}
                         onClick={() => handleDeleteAddedProduct(product.temp_id ?? '')}
                         variant={'ghost'}
-                        className="hover:bg-destructive hover:text-destructive-foreground text-destructive w-7 h-7 p-0 rounded-md transition-colors"
+                        className="hover:bg-destructive hover:text-destructive-foreground text-destructive w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
                         title="Eliminar fila">
                         <Trash strokeWidth="1.5" className="w-4 h-4" />
                       </Button>
@@ -593,7 +599,7 @@ const ProductTable = ({
                         tabIndex={-1}
                         onClick={() => dispatch(duplicateProduct(product.temp_id ?? ''))}
                         variant={'ghost'}
-                        className="hover:bg-accent hover:text-foreground text-muted-foreground w-7 h-7 p-0 rounded-md transition-colors"
+                        className="hover:bg-accent hover:text-foreground text-muted-foreground w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
                         title="Duplicar">
                         <Copy strokeWidth="1.5" className="w-4 h-4" />
                       </Button>
@@ -614,7 +620,7 @@ const ProductTable = ({
       </div>
 
       {/* Columna Derecha: Totales y Botones (Fijo/Sticky 20% ancho, 100% alto) */}
-      <div className="lg:col-span-1 bg-card border border-border p-3.5 sm:p-4 rounded-lg flex flex-col justify-between lg:h-full overflow-y-auto before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md relative shadow-xs">
+      <div className="min-w-0 bg-card border border-border p-3.5 sm:p-4 rounded-lg flex flex-col justify-between lg:h-full lg:overflow-y-auto before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md relative shadow-xs">
         <div>
           <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground border-b pb-1.5 mb-2.5">
             Resumen de Venta

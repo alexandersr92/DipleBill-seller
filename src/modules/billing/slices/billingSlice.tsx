@@ -1,7 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { createBilling, getAllInvoices, replaceInvoice } from '../services/billingThunks';
 import {
-  IGetInvoiceResponse,
   IGetSingleInvoiceResponse,
   IInvoice,
   IInvoiceProduct,
@@ -16,6 +15,9 @@ export const billingSlice = createSlice({
   name: 'billing',
   initialState,
   reducers: {
+    rememberInvoiceList: (state, action: PayloadAction<typeof initialState.listContext>) => {
+      state.listContext = action.payload;
+    },
     addProductsToBilling: (state, action: PayloadAction<IInvoiceProduct>) => {
       if (
         (action.payload as IInvoiceProduct & { product_usage?: string }).product_usage === 'supply'
@@ -155,14 +157,14 @@ export const billingSlice = createSlice({
         if (field === 'total') {
           const total = +value.toFixed(2);
           updatedProduct.total = total;
-          updatedProduct.grand_total = +(total - currentDiscount).toFixed(2);
+          updatedProduct.grand_total = +(total - currentDiscount + Number(updatedProduct.tax || 0)).toFixed(2);
         } else if (field === 'quantity' || field === 'price') {
           const total = +(currentQuantity * currentPrice).toFixed(2);
           updatedProduct.total = total;
-          updatedProduct.grand_total = +(total - currentDiscount).toFixed(2);
+          updatedProduct.grand_total = +(total - currentDiscount + Number(updatedProduct.tax || 0)).toFixed(2);
         } else if (field === 'discount') {
           const total = updatedProduct.total || 0;
-          updatedProduct.grand_total = +(total - currentDiscount).toFixed(2);
+          updatedProduct.grand_total = +(total - currentDiscount + Number(updatedProduct.tax || 0)).toFixed(2);
         }
 
         return updatedProduct;
@@ -214,6 +216,7 @@ export const billingSlice = createSlice({
       state.error = null;
       state.status = 'pending';
 
+      state.listRevision++;
       const invoiceId = action.payload;
       const invoice = state.invoices.find((invoice) => invoice.id === invoiceId);
 
@@ -359,16 +362,23 @@ export const billingSlice = createSlice({
         state.status = 'rejected';
       })
 
-      .addCase(getAllInvoices.pending, (state) => {
+      .addCase(getAllInvoices.pending, (state, action) => {
+        state.listRequest = action.meta.requestId;
+        state.listFailed = false;
+        state.invoiceListSummary = null;
+        state.invoices = [];
         state.isLoading = true;
         state.error = null;
         state.status = 'pending';
       })
-      .addCase(getAllInvoices.fulfilled, (state, action: PayloadAction<IGetInvoiceResponse>) => {
+      .addCase(getAllInvoices.fulfilled, (state, action) => {
+        if (state.listRequest !== action.meta.requestId) return;
+        state.listResult = action.meta.requestId;
+        state.listRequest = undefined;
         state.isLoading = false;
         state.status = 'fulfilled';
-
         state.invoices = action.payload.data;
+        state.invoiceListSummary = action.payload.summary ?? null;
 
         state.pagination = {
           currentPage: action.payload.meta.current_page,
@@ -377,7 +387,11 @@ export const billingSlice = createSlice({
           itemsPerPage: action.payload.meta.per_page
         };
       })
-      .addCase(getAllInvoices.rejected, (state) => {
+      .addCase(getAllInvoices.rejected, (state, action) => {
+        if (state.listRequest !== action.meta.requestId) return;
+        state.listRequest = undefined;
+        state.listResult = action.meta.requestId;
+        state.listFailed = true;
         state.isLoading = false;
         state.error = 'failed';
         state.status = 'rejected';
@@ -418,6 +432,7 @@ export const billingSlice = createSlice({
 });
 
 export const {
+  rememberInvoiceList,
   addProductsToBilling,
   deleteSelectedProduct,
   deleteSelectedProducts,

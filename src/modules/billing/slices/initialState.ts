@@ -1,6 +1,7 @@
-import { IBillingProductsProductsState } from '@diplebill/core';
+import type { InvoiceFilters } from '../services/invoiceFilters';
+import { IBillingProductsProductsState, IInvoiceListSummary } from '@diplebill/core';
 
-export const initialState: IBillingProductsProductsState = {
+export const initialState = {
   products: [],
   productsSelected: [],
   invoice: {
@@ -32,21 +33,21 @@ export const initialState: IBillingProductsProductsState = {
     totalItems: 0,
     itemsPerPage: 10
   },
+  invoiceListSummary: null,
+  listRevision: 0,
   isEditing: false,
   editingInvoiceId: null,
   editingInvoiceNumber: null
+} as IBillingProductsProductsState & {
+  invoiceListSummary: IInvoiceListSummary | null;
+  listRevision: number;
+  listRequest?: string;
+  listResult?: string;
+  listFailed?: boolean;
+  listContext?: {
+    key: string;
+    view: 'invoices' | 'proformas' | 'drafts';
+    invoices: InvoiceFilters;
+    proformas: InvoiceFilters;
+  };
 };
-
-// export const recalculateInvoiceTotals = (state: IBillingProductsProductsState) => {
-//   // Calcular el total sumando los grand_total de cada producto seleccionado
-//   const total = state.productsSelected.reduce(
-//     (acc, product) => acc + (product.grand_total || 0),
-//     0
-//   );
-
-//   // Calcular el grand_total global del invoice
-//   state.invoice.total = parseFloat(total.toFixed(2));
-//   state.invoice.grand_total = parseFloat(
-//     (total - (state.invoice.init_payment || 0) - (state.invoice.discount || 0)).toFixed(2)
-//   );
-// };

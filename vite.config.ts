@@ -36,7 +36,7 @@ export default defineConfig({
         description: 'Punto de venta DipleBill',
         lang: 'es',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         start_url: '.',
         scope: './',
         background_color: '#0b1220',

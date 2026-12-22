@@ -165,7 +165,7 @@ export const DraftsModal = ({
                             {draft.reference_name || draft.client_name || 'Borrador sin título'}
                           </span>
                           {getSellTypeBadge(draft.sell_type, draft.isCredit)}
-                          {!draft.is_shared && <AppBadge variant="warning">Pendiente de sincronizar</AppBadge>}
+                          {!draft.is_shared && <AppBadge variant="warning">{draft.sync_error || 'Pendiente de sincronizar'}</AppBadge>}
                           {isActive && (
                             <span className="text-[10px] bg-amber-500 text-amber-950 font-bold px-1.5 py-0.5 rounded">
                               En pantalla

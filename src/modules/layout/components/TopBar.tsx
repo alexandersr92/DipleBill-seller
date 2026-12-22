@@ -59,14 +59,14 @@ export function TopBar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b bg-background px-4 md:px-6 shadow-sm">
+    <header className="sticky top-0 z-40 flex min-h-14 w-full items-center justify-between gap-2 border-b bg-background px-2 sm:px-4 md:px-6 shadow-sm">
       {/* Lado Izquierdo: Sucursal */}
-      <div className="flex items-center gap-2 max-w-[60%]">
+      <div className="flex min-w-0 items-center gap-2 max-w-[60%]">
         {stores.length > 1 ? (
           <div className="flex items-center gap-2">
             <Store className="h-5 w-5 text-primary shrink-0" />
             <Select value={store?.id || ''} onValueChange={handleStoreChange}>
-              <SelectTrigger className="h-9 w-[180px] bg-transparent border-input focus:ring-1 focus:ring-ring text-sm font-medium">
+            <SelectTrigger className="h-9 w-[min(180px,45vw)] bg-transparent border-input focus:ring-1 focus:ring-ring text-sm font-medium">
                 <SelectValue placeholder="Seleccionar Sucursal" />
               </SelectTrigger>
               <SelectContent>

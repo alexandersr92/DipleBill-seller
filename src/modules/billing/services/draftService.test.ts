@@ -399,3 +399,73 @@ describe('draftService integration & contract', () => {
     expect(draftService.getDraftById(local.id)).toBeNull();
   });
 });
+
+describe('reintentos de borradores', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.resetAllMocks();
+  });
+
+  it('comparte una petición por intención en 20 envíos dobles y conserva ventas idénticas', async () => {
+    for (let i = 0; i < 20; i++) {
+      const id = crypto.randomUUID();
+      const input = { ...draftInput, id, invoice_expiration: '2026-12-31' };
+      vi.mocked(axiosInstance.post).mockResolvedValueOnce(
+        response({ data: { ...sharedDraft, id } }, 201)
+      );
+      const [first, second] = await Promise.all([
+        saveSharedDraft(input, true),
+        saveSharedDraft(input, true)
+      ]);
+      expect(first.id).toBe(id);
+      expect(second.id).toBe(id);
+    }
+    expect(axiosInstance.post).toHaveBeenCalledTimes(20);
+  });
+
+  it('no pierde pendientes si cambia el ID devuelto ni publica dos veces al reconectar', async () => {
+    const id = crypto.randomUUID();
+    await saveSharedDraft({ ...draftInput, id }, false);
+    vi.mocked(axiosInstance.post).mockResolvedValue(response({ data: sharedDraft }, 201));
+    vi.mocked(axiosInstance.get).mockResolvedValue(response({ data: [], meta: { last_page: 1 } }));
+    for (let i = 0; i < 10; i++) {
+      const [list] = await Promise.all([getDrafts('store-1', true), getDrafts('store-1', true)]);
+      expect(list).toHaveLength(1);
+      expect(list[0].id).toBe(id);
+    }
+    expect(axiosInstance.post).toHaveBeenCalledTimes(10);
+    expect(draftService.getDraftById(id)).not.toBeNull();
+  });
+
+  it('mantiene la edición local si el servidor ya tenía otra versión y detiene reintentos', async () => {
+    const id = crypto.randomUUID();
+    await saveSharedDraft({ ...draftInput, id, reference_name: 'Edición reciente' }, false);
+    vi.mocked(axiosInstance.post).mockResolvedValue(response({ data: { ...sharedDraft, id } }));
+    vi.mocked(axiosInstance.get).mockResolvedValue(
+      response({ data: [{ ...sharedDraft, id }], meta: { last_page: 1 } })
+    );
+    await getDrafts('store-1', true);
+    const rows = await getDrafts('store-1', true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].reference_name).toBe('Edición reciente');
+    expect(rows[0].sync_error).toBeTruthy();
+    expect(axiosInstance.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('asigna el mismo UUID a dos recuperaciones de una copia antigua', async () => {
+    const old = { ...draftInput, id: 'draft-123' };
+    const first = await saveSharedDraft(old, false);
+    const second = await saveSharedDraft(old, false);
+    expect(first.id).toBe(second.id);
+    expect(first.id).not.toBe(old.id);
+    expect(draftService.getDrafts('store-1')).toHaveLength(1);
+  });
+
+  it('deduplica IDs entre páginas sin eliminar borradores de contenido idéntico', async () => {
+    const rows = Array.from({ length: 51 }, () => ({ ...sharedDraft, id: crypto.randomUUID() }));
+    vi.mocked(axiosInstance.get)
+      .mockResolvedValueOnce(response({ data: rows.slice(0, 50), meta: { last_page: 2 } }))
+      .mockResolvedValueOnce(response({ data: rows.slice(49), meta: { last_page: 2 } }));
+    expect(await getDrafts('store-1', true)).toHaveLength(51);
+  });
+});

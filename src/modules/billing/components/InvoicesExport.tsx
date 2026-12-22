@@ -18,8 +18,8 @@ const InvoicesExport: React.FC<IInvoiceExportProps> = ({ data }) => {
       estado: item.invoice_status
     })) || [];
 
-  const totalItems = data?.reduce((sum, item) => sum + item.total_items, 0) ?? 0;
-  const grandTotal = data?.reduce((sum, item) => sum + item.grand_total, 0) ?? 0;
+  const totalItems = data?.reduce((sum, item) => sum + Number(item.total_items), 0) ?? 0;
+  const grandTotal = data?.reduce((sum, item) => sum + Number(item.grand_total), 0) ?? 0;
 
   const handleExportCsv = useCallback(() => {
     const header = ['fecha', 'nombre cliente', 'numero factura', 'total items', 'total', 'estado'];
@@ -34,7 +34,7 @@ const InvoicesExport: React.FC<IInvoiceExportProps> = ({ data }) => {
 
     const summary = [
       ['Items Totales', '', String(totalItems)],
-      ['Gran Total', '', String(grandTotal)]
+      ['Total de la página', '', grandTotal.toFixed(2)]
     ];
 
     const allRows = [header, ...rows, ...summary];
@@ -60,7 +60,7 @@ const InvoicesExport: React.FC<IInvoiceExportProps> = ({ data }) => {
       size="icon"
       className="h-9 w-auto px-2 gap-2 flex items-center">
       <Icons.ExcelIcon />
-      Exportar facturas
+      Exportar página
       <span className="sr-only">Exportar Facturas</span>
     </Button>
   );
