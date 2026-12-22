@@ -1,3 +1,4 @@
+import { invoiceAmounts } from '../helpers/invoiceAmounts';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -35,7 +36,6 @@ interface IOrderSummary {
   total: number;
   totalDiscount: number;
   init_payment?: number;
-  grandTotal: number;
 }
 
 interface IProductTableProps {
@@ -130,10 +130,6 @@ const ProductTable = ({
     setEditingFreeItem(null);
   };
 
-  const [discount, setDiscount] = useState({
-    percentage: 0,
-    fixed: 0
-  });
   const [discountInput, setDiscountInput] = useState('0');
   const [discountError, setDiscountError] = useState<string | null>(null);
 
@@ -141,9 +137,10 @@ const ProductTable = ({
     totalQuantity: 0,
     total: 0,
     totalDiscount: 0,
-    init_payment: 0,
-    grandTotal: 0
+    init_payment: 0
   });
+
+  const { grandTotal, balance } = invoiceAmounts(orderSummary);
 
   const handleCheckboxChange = (productId: string) => {
     setSelectProducts((prevSelected) =>
@@ -163,11 +160,7 @@ const ProductTable = ({
 
   const handleDeleteSelectedProducts = () => {
     dispatch(deleteSelectedProducts(selectProducts));
-    orderSummary.totalDiscount = 0;
-    setDiscount({
-      fixed: 0,
-      percentage: 0
-    });
+    setOrderSummary((prev) => ({ ...prev, totalDiscount: 0 }));
     setSelectProducts([]);
   };
 
@@ -183,8 +176,7 @@ const ProductTable = ({
         totalQuantity: 0,
         total: 0,
         totalDiscount: 0,
-        init_payment: 0,
-        grandTotal: 0
+        init_payment: 0
       });
     }
 
@@ -207,13 +199,13 @@ const ProductTable = ({
   useEffect(() => {
     dispatch(
       updateInvoice({
-        grand_total: orderSummary.grandTotal,
+        grand_total: grandTotal,
         init_payment: orderSummary.init_payment,
         total: orderSummary.total,
         discount: orderSummary.totalDiscount
       })
     );
-  }, [orderSummary]);
+  }, [orderSummary, grandTotal, dispatch]);
 
   useEffect(() => {
     if (!discountError) {
@@ -225,7 +217,6 @@ const ProductTable = ({
     setOrderSummary((prevOrderSummary) => {
       return {
         ...prevOrderSummary,
-        grandTotal: prevOrderSummary.total - prevOrderSummary.totalDiscount,
         init_payment: sellType === SELL_TYPES.CREDITO ? prevOrderSummary.init_payment : 0
       };
     });
@@ -265,8 +256,6 @@ const ProductTable = ({
       totalQuantity: summary.totalQuantity,
       total: summary.grandTotal,
       totalDiscount: prevOrderSummary.totalDiscount,
-      grandTotal:
-        Math.max(summary.grandTotal - (prevOrderSummary.init_payment ?? 0) - prevOrderSummary.totalDiscount, 0),
       init_payment: prevOrderSummary.init_payment
     }));
   };
@@ -279,14 +268,9 @@ const ProductTable = ({
 
     if (!rawValue) {
       setDiscountError(null);
-      setDiscount({
-        percentage: 0,
-        fixed: 0
-      });
       setOrderSummary((prevOrderSummary) => ({
         ...prevOrderSummary,
-        totalDiscount: 0,
-        grandTotal: Math.max(prevOrderSummary.total - (prevOrderSummary.init_payment ?? 0), 0)
+        totalDiscount: 0
       }));
       return;
     }
@@ -301,21 +285,14 @@ const ProductTable = ({
 
     setDiscountError(null);
     setOrderSummary((prevOrderSummary) => {
-      const { discount, percentage, fixed } = calculateTotalDiscount(
+      const { discount } = calculateTotalDiscount(
         value.toString(),
         prevOrderSummary.total
       );
-      const grandTotal = Math.max(
-        prevOrderSummary.total - (prevOrderSummary.init_payment ?? 0) - discount,
-        0
-      );
-
-      setDiscount({ percentage, fixed });
 
       return {
         ...prevOrderSummary,
-        totalDiscount: discount,
-        grandTotal
+        totalDiscount: discount
       };
     });
   };
@@ -325,16 +302,7 @@ const ProductTable = ({
 
     const value = e.target.value.trim();
 
-    setOrderSummary((prevOrderSummary) => {
-      const initPayment = value ? parseFloat(value) : 0;
-      const grandTotal = Math.max(prevOrderSummary.total - initPayment - discount.fixed, 0);
-
-      return {
-        ...prevOrderSummary,
-        init_payment: initPayment,
-        grandTotal
-      };
-    });
+    setOrderSummary((prev) => ({ ...prev, init_payment: value ? Number(value) : 0 }));
   };
 
   useEffect(() => {
@@ -663,7 +631,8 @@ const ProductTable = ({
                         type="number"
                         data-enter-next="#product-search"
                         className="pr-0 focus:pr-3 h-7 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none border-none w-2/3 float-right shadow-none text-right focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-theme_blue font-bold text-sm bg-transparent"
-                        value={orderSummary?.init_payment?.toString() ?? 0}
+                        max={grandTotal}
+                        value={orderSummary.init_payment ?? 0}
                         onChange={handleInitPaymentChange}
                       />
                     </TableCell>
@@ -696,10 +665,18 @@ const ProductTable = ({
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="text-base font-black text-theme_blue">
-                      {currencyFormatter({ currency: 'NIO', value: orderSummary.grandTotal })}
+                      {currencyFormatter({ currency: 'NIO', value: grandTotal })}
                     </span>
                   </TableCell>
                 </TableRow>
+                {(orderSummary.init_payment ?? 0) > 0 && (
+                  <TableRow>
+                    <TableCell>Saldo pendiente</TableCell>
+                    <TableCell className="text-right font-bold">
+                      {currencyFormatter({ currency: 'NIO', value: balance })}
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </div>
