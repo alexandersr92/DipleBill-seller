@@ -10,12 +10,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const isVentaPage = pathname === '/venta' || pathname === '/';
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-background text-foreground pb-[var(--bottom-nav-height)]">
+    <div className="relative min-h-[100dvh] flex flex-col bg-background text-foreground pb-[var(--bottom-nav-height)]">
       {!isVentaPage && <TopBar />}
       <main
         className={`flex-grow flex flex-col w-full animate-in fade-in duration-300 ${
           isVentaPage
-            ? 'max-w-none p-0 h-[calc(100vh-var(--bottom-nav-height))] overflow-hidden'
+            ? 'max-w-none p-0 h-[calc(100dvh-var(--bottom-nav-height))] min-h-0 overflow-hidden'
             : 'max-w-7xl mx-auto p-4 md:p-6'
         }`}>
         {isLoading ? (

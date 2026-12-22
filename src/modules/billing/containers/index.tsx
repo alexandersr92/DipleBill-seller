@@ -1577,7 +1577,7 @@ const Billing = () => {
       {/* Formulario Principal de Facturación */}
       <form
         ref={formRef}
-        className="flex-grow flex flex-col gap-3 overflow-hidden p-3 pb-8"
+        className="flex-grow min-h-0 flex flex-col gap-3 overflow-hidden p-2 sm:p-3"
         data-sell-type={sellType}
         data-is-editing={isEditing}
         onKeyDown={(e) => handleKeyDown({ event: e, formRef, buttonRef })}
@@ -1699,7 +1699,7 @@ const Billing = () => {
               </div>
             </section>
           }>
-          <div className="border-t pt-4 w-full flex flex-col gap-2.5 items-center">
+          <div className="border-t pt-2 w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 items-center">
             <TooltipProvider delayDuration={300}>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1708,7 +1708,7 @@ const Billing = () => {
                     tabIndex={-1}
                     ref={buttonRef}
                     disabled={isSubmittingSale}
-                    className="w-full min-w-0 flex-wrap whitespace-normal bg-sale-accent text-sale-accent-foreground hover:bg-sale-accent/90 gap-x-2 gap-y-1 h-auto min-h-11 px-2 text-base font-black shadow-md border border-border">
+                    className="hidden lg:inline-flex w-full min-w-0 flex-wrap whitespace-normal bg-sale-accent text-sale-accent-foreground hover:bg-sale-accent/90 gap-x-2 gap-y-1 h-auto min-h-11 px-2 text-base font-black shadow-md border border-border">
                     <span className="min-w-0">{isEditing ? 'Guardar' : 'Realizar venta'}</span>
                     <kbd className="hidden [@media(hover:hover)_and_(pointer:fine)]:inline-flex shrink-0 items-center whitespace-nowrap rounded border border-sale-accent-foreground/30 bg-sale-accent-foreground/10 px-1.5 py-0.5 text-[10px] font-medium leading-none">
                       ⇧ Enter
@@ -1767,6 +1767,19 @@ const Billing = () => {
             </Button>
           </div>
         </ProductTable>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t pt-2 lg:hidden">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Total</p>
+            <strong className="tabular-nums">C$ {Number(invoiceCreated.grand_total ?? 0).toFixed(2)}</strong>
+          </div>
+          <Button
+            type="button"
+            className="min-h-11 bg-sale-accent text-sale-accent-foreground"
+            disabled={isSubmittingSale}
+            onClick={() => buttonRef.current?.click()}>
+            {isEditing ? 'Guardar' : 'Cobrar'}
+          </Button>
+        </div>
       </form>
 
       <ConfirmSaleModal
@@ -1925,7 +1938,7 @@ const Billing = () => {
       </AlertDialog>
       {/* Barra de atajos flotante al final (solo desktop: los atajos de teclado
           no aplican con dedos y en móvil pisaban la navegación inferior). */}
-      <div className="fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur border-t py-2 px-4 hidden md:flex flex-wrap justify-center gap-x-6 gap-y-1.5 text-[11px] text-muted-foreground select-none z-40 shadow-lg">
+      <div className="shrink-0 bg-background/95 backdrop-blur border-t py-2 px-4 hidden xl:flex flex-wrap justify-center gap-x-6 gap-y-1.5 text-[11px] text-muted-foreground select-none z-40 shadow-lg">
         <div className="flex items-center gap-1.5">
           <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border text-[9px] font-extrabold shadow-sm">
             F1

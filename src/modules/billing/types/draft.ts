@@ -22,6 +22,7 @@ export interface IInvoiceDraft {
   updated_at: string;
   reference_name?: string;
   invoice_number?: string;
+  sync_error?: string;
   is_shared?: boolean;
   draft_version?: string | null;
 }

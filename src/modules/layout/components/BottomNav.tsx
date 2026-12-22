@@ -33,7 +33,7 @@ export function BottomNav() {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 h-16 border-t bg-background/80 backdrop-blur-md shadow-lg flex items-center justify-around px-2 pb-safe">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 h-[var(--bottom-nav-height)] border-t bg-background/80 backdrop-blur-md shadow-lg flex items-center justify-around px-1 pb-safe">
       {navItems.map((item) => {
         const Icon = item.icon;
         return (
@@ -48,7 +48,7 @@ export function BottomNav() {
             )}>
             <div
               className={cn(
-                'relative flex items-center justify-center px-5 py-1.5 rounded-full mb-1 transition-colors duration-200',
+                'relative flex items-center justify-center px-3 sm:px-5 py-1.5 rounded-full mb-1 transition-colors duration-200',
                 item.isActive ? 'bg-primary/10' : 'bg-transparent'
               )}>
               <Icon className="h-5 w-5" />

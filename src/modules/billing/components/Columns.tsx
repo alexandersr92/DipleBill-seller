@@ -1,5 +1,5 @@
 import { ColumnDef } from '@tanstack/react-table';
-import { ISingleInvoice, PAYMENT_METHODS } from '@diplebill/core';
+import { ISingleInvoice } from '@diplebill/core';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
@@ -9,7 +9,11 @@ import { AppBadge } from '@/components/ui/AppBadge';
 import { Button } from '@/components/ui/button';
 import { Icons } from '@/components/ui/icons';
 
-const INVOICE_STATUS: Record<
+export const methods: Record<string, string> = {
+  CASH: 'Efectivo', TRANSFER: 'Transferencia', BACS: 'Transferencia',
+  CARD: 'Tarjeta', MULTIPLE: 'Mixto', CREDIT: 'Crédito', PROFORMA: 'Proforma'
+};
+export const INVOICE_STATUS: Record<
   string,
   {
     value: string;
@@ -37,7 +41,7 @@ const INVOICE_STATUS: Record<
   },
   CREDIT: {
     value: 'credit',
-    label: 'Credito',
+    label: 'Crédito',
     variant: 'processing'
   },
   PROFORMA: {
@@ -98,44 +102,16 @@ export const columns: ColumnDef<ISingleInvoice>[] = [
         </Button>
       );
     },
-    cell: ({ row }) => <div className="text-left">C$ {row.getValue('grand_total')}</div>
+    cell: ({ row }) => <div className="text-right tabular-nums">C$ {Number(row.getValue('grand_total')).toFixed(2)}</div>
   },
   {
     accessorKey: 'method',
-    header: ({ column }) => {
-      return (
-        <Button
-          className="pl-0"
-          variant="ghost"
-          onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}>
-          Metódo
-          <Icons.CaretSort />
-        </Button>
-      );
-    },
-    cell: ({ row }) => {
-      const method = row.original.method;
-
-      return (
-        <div className="text-left capitalize">
-          {method === PAYMENT_METHODS.EFECTIVO ? 'Efectivo' : 'Transferencia'}
-        </div>
-      );
-    }
+    header: 'Método',
+    cell: ({ row }) => methods[row.original.method ?? ''] ?? row.original.method ?? 'Sin método'
   },
   {
     accessorKey: 'invoice_status',
-    header: ({ column }) => {
-      return (
-        <Button
-          className="mx-auto flex justify-center"
-          variant="ghost"
-          onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}>
-          Estado
-          <Icons.CaretSort />
-        </Button>
-      );
-    },
+    header: 'Estado',
     cell: ({ row }) => {
       const status = row.original.invoice_status;
 
@@ -158,7 +134,7 @@ export const columns: ColumnDef<ISingleInvoice>[] = [
           statusConfig = INVOICE_STATUS.DRAFT;
           break;
         default:
-          statusConfig = INVOICE_STATUS.CANCELED;
+          return <AppBadge variant="neutral">{status || 'Sin estado'}</AppBadge>;
       }
 
       return (
@@ -183,7 +159,7 @@ export const columns: ColumnDef<ISingleInvoice>[] = [
     },
     cell: ({ row }) => {
       const date = row.getValue('created_at') ?? new Date();
-      const formattedDate = format(date as string, "d 'de' MMMM, yyyy", { locale: es });
+      const formattedDate = format(date as string, "dd/MM/yyyy HH:mm", { locale: es });
 
       return <div className="text-left">{formattedDate}</div>;
     }

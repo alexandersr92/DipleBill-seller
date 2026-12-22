@@ -108,7 +108,7 @@ export const DraftsTable = ({ drafts, onDeleteDraft }: DraftsTableProps) => {
                 <tr key={draft.id} className="hover:bg-muted/30 transition-colors">
                   <td className="py-2.5 px-3 font-medium text-foreground max-w-[180px] truncate">
                     {draft.reference_name || draft.invoice_number || 'Borrador sin nombre'}
-                    {!draft.is_shared && <div className="text-xs text-muted-foreground">Pendiente de sincronizar</div>}
+                    {!draft.is_shared && <div className="text-xs text-muted-foreground">{draft.sync_error || 'Pendiente de sincronizar'}</div>}
                     {draft.invoice_note && (
                       <div className="text-[10px] text-muted-foreground italic truncate max-w-[160px]">
                         {draft.invoice_note}
