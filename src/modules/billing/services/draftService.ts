@@ -66,7 +66,15 @@ const toDraft = (data: ServerDraft): IInvoiceDraft => {
     item_type: detail.item_type as IInvoiceProduct['item_type'],
     price_tier: detail.price_tier,
     promotion_id: detail.promotion_id,
-    pricing_snapshot: detail.pricing_snapshot,
+    pricing_snapshot: detail.pricing_snapshot
+      ? {
+          ...detail.pricing_snapshot,
+          promotion_discount:
+            detail.pricing_snapshot.promotion_discount == null
+              ? undefined
+              : Number(detail.pricing_snapshot.promotion_discount)
+        }
+      : null,
     description: detail.description,
     product_id: detail.product_id,
     inventory_id: detail.inventory_id,
