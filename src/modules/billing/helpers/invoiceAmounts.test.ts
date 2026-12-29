@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { invoiceAmounts, quotedInvoiceAmounts, stripAutomaticPricing } from './invoiceAmounts';
+import { invoiceAmounts, mapVerifiedPricingLines, quotedInvoiceAmounts, stripAutomaticPricing } from './invoiceAmounts';
 
 it('mantiene el total facturado con descuento y resta el abono solo del saldo', () => {
   for (const initial of [0, 25.25, 50, 100]) {
@@ -27,4 +27,19 @@ it('no vuelve negativo el total ni descuenta el abono del importe facturado', ()
 
 it('elimina el descuento automático guardado preservando el descuento manual para recotizar', () => {
   expect(stripAutomaticPricing({ discount: 25, promotion_id: 'old', pricing_snapshot: { promotion_discount: '20' }, price: 100 })).toEqual({ discount: 5, price: 100 });
+});
+
+it('asocia los precios verificados a cada fila sin desplazar por regalías o conceptos libres', () => {
+  const cart = [
+    { temp_id: 'a', product_id: 'same', item_type: 'product' },
+    { temp_id: 'free', item_type: 'free' },
+    { temp_id: 'b', product_id: 'same', item_type: 'product' }
+  ];
+  const quote = [
+    { product_id: 'same', price: 100, discount: 10 },
+    { product_id: 'reward', item_type: 'gift', price: 0 },
+    { product_id: 'same', price: 80, price_tier: 'wholesale' }
+  ];
+  expect(mapVerifiedPricingLines(cart, quote)).toEqual({ a: quote[0], b: quote[2] });
+  expect(mapVerifiedPricingLines(cart, quote.slice(0, 2))).toEqual({});
 });

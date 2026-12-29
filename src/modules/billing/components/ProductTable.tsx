@@ -1,4 +1,4 @@
-import { invoiceAmounts } from '../helpers/invoiceAmounts';
+import { invoiceAmounts, type VerifiedPricingLine } from '../helpers/invoiceAmounts';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -41,6 +41,7 @@ interface IOrderSummary {
 interface IProductTableProps {
   sellType: string;
   verifiedTotal?: number | null;
+  verifiedLines?: Record<string, VerifiedPricingLine>;
   productSearchRef?: RefObject<HTMLInputElement>;
   headerContent?: React.ReactNode;
   children?: React.ReactNode;
@@ -49,6 +50,7 @@ interface IProductTableProps {
 const ProductTable = ({
   sellType,
   verifiedTotal,
+  verifiedLines = {},
   productSearchRef,
   headerContent,
   children
@@ -419,10 +421,10 @@ const ProductTable = ({
                     Cantidad
                   </TableHead>
                   <TableHead className="w-[120px] text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider h-8">
-                    Precio
+                    Precio base
                   </TableHead>
                   <TableHead className="w-[120px] text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider h-8">
-                    Subtotal
+                    Subtotal base
                   </TableHead>
                   <TableHead className="text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[90px] h-8">
                     Acciones
@@ -430,7 +432,11 @@ const ProductTable = ({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {productsSelected.map((product) => (
+                {productsSelected.map((product) => {
+                  const applied = verifiedLines[product.temp_id ?? ''];
+                  const pricedDifferently = applied && Number(applied.price) !== Number(product.price);
+                  const appliedDiscount = Number(applied?.discount || 0);
+                  return (
                   <TableRow className="hover:bg-muted/40 transition-colors" key={product.temp_id}>
                     <TableCell className="w-[40px] py-1 px-2 text-center">
                       <Checkbox
@@ -489,6 +495,7 @@ const ProductTable = ({
                           step={0.01}
                           className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
                           value={product.price || ''}
+                          aria-label={`Precio base de ${product.name || product.description}`}
                           ref={(node) => {
                             priceInputRefs.current[product.temp_id ?? ''] = node;
                           }}
@@ -510,6 +517,7 @@ const ProductTable = ({
                           }
                         />
                       </div>
+                      {pricedDifferently && <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">{applied.price_tier === 'wholesale' ? 'Mayorista' : 'Aplicado'}: {currencyFormatter({ currency: 'NIO', value: Number(applied.price) })}</div>}
                     </TableCell>
                     <TableCell className="text-center py-1 px-2 w-[120px]">
                       <div className="flex justify-center">
@@ -523,6 +531,7 @@ const ProductTable = ({
                             totalInputRefs.current[product.temp_id ?? ''] = node;
                           }}
                           value={product.total}
+                          aria-label={`Subtotal base de ${product.name || product.description}`}
                           onFocus={(e) => e.target.select()}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -541,6 +550,12 @@ const ProductTable = ({
                           }
                         />
                       </div>
+                      {applied && (pricedDifferently || appliedDiscount > 0) && (
+                        <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {appliedDiscount > 0 && <div>−{currencyFormatter({ currency: 'NIO', value: appliedDiscount })}{applied.promotion_id ? ' promo' : ' desc.'}</div>}
+                          <div>A cobrar: {currencyFormatter({ currency: 'NIO', value: Number(applied.grand_total ?? applied.total ?? 0) })}</div>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-center py-1 px-2 flex gap-1 justify-center items-center">
                       {product.item_type === 'free' && (
@@ -577,7 +592,7 @@ const ProductTable = ({
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                ); })}
               </TableBody>
             </Table>
           </div>
@@ -620,7 +635,7 @@ const ProductTable = ({
                   </TableCell>
                 </TableRow>
                 <TableRow>
-                  <TableCell className="text-left text-xs">Subtotal </TableCell>
+                  <TableCell className="text-left text-xs">Subtotal base </TableCell>
                   <TableCell className="text-right font-bold text-sm">
                     {currencyFormatter({ currency: 'NIO', value: orderSummary.total })}
                   </TableCell>

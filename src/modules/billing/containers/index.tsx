@@ -99,7 +99,7 @@ import { DraftsModal } from '../components/DraftsModal';
 import { SaveDraftModal } from '../components/SaveDraftModal';
 import axiosInstance from '@/helpers/axiosInstance';
 import { getMetadata, setMetadata, metadataKeys } from '@/modules/offline/db';
-import { quotedInvoiceAmounts, stripAutomaticPricing } from '../helpers/invoiceAmounts';
+import { mapVerifiedPricingLines, quotedInvoiceAmounts, stripAutomaticPricing } from '../helpers/invoiceAmounts';
 
 type FormValues = InferType<typeof billingSchema>;
 type PricingQuoteItem = {
@@ -111,6 +111,7 @@ type PricingQuoteItem = {
   price?: number | string;
   discount?: number | string;
   promotion_id?: string | null;
+  price_tier?: string;
   total?: number | string;
   grand_total?: number | string;
 };
@@ -1761,6 +1762,7 @@ const Billing = () => {
         <ProductTable
           sellType={sellType}
           verifiedTotal={verifiedQuoteTotal}
+          verifiedLines={quoteReady ? mapVerifiedPricingLines(productsSelected, verifiedQuoteItems) : undefined}
           productSearchRef={productSearchRef}
           headerContent={
             <section className="flex-shrink-0 relative rounded-md shadow-xs px-3.5 py-2.5 border mb-0 before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md bg-card">

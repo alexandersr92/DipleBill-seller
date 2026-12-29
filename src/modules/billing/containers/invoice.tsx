@@ -274,7 +274,7 @@ const Invoice = () => {
                     Cantidad
                   </TableHead>
                   <TableHead className="w-[150px] text-[#71717A] text-right py-4">Precio</TableHead>
-                  <TableHead className="w-[150px] text-[#71717A] text-right py-4">Total</TableHead>
+                  <TableHead className="w-[150px] text-[#71717A] text-right py-4">Total aplicado</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -288,6 +288,12 @@ const Invoice = () => {
                             Concepto libre
                           </span>
                         )}
+                        {(product.item_type as string) === 'gift' && (
+                          <span className="text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 rounded px-1.5 py-0.5">Regalo</span>
+                        )}
+                        {(product as { price_tier?: string }).price_tier === 'wholesale' && (
+                          <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">Mayorista</span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="py-3 text-center">
@@ -297,7 +303,10 @@ const Invoice = () => {
                       {currencyFormatter({ currency: 'NIO', value: product.price })}
                     </TableCell>
                     <TableCell className="text-right py-3">
-                      {currencyFormatter({ currency: 'NIO', value: product.total })}
+                      {currencyFormatter({ currency: 'NIO', value: Number(product.grand_total ?? product.total) })}
+                      {Number(product.discount || 0) > 0 && (
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400">−{currencyFormatter({ currency: 'NIO', value: Number(product.discount) })} descuento</div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -316,14 +325,14 @@ const Invoice = () => {
                     </TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell className="text-left w-1/2">Subtotal </TableCell>
+                    <TableCell className="text-left w-1/2">Subtotal aplicado</TableCell>
                     <TableCell className="text-right">
-                      C$ {((invoice?.grand_total ?? 0) - (invoice?.discount ?? 0)).toFixed(2)}
+                      C$ {((invoice?.invoice_details || []).reduce((sum, line) => sum + Number(line.grand_total ?? line.total), 0)).toFixed(2)}
                     </TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell className="text-left w-1/2">
-                      Descuento
+                      Descuento general
                       <span className="ml-2 text-sm">
                         (C$ /
                         {Math.round(

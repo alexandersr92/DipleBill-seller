@@ -28,3 +28,28 @@ export function stripAutomaticPricing<T extends { discount?: number; pricing_sna
   const { pricing_snapshot, promotion_id: _promotionId, ...rest } = product;
   return { ...rest, discount: Math.max(0, Number(product.discount || 0) - Number(pricing_snapshot?.promotion_discount || 0)) };
 }
+
+export type VerifiedPricingLine = {
+  item_type?: string;
+  product_id?: string | null;
+  price?: number | string;
+  discount?: number | string;
+  grand_total?: number | string;
+  total?: number | string;
+  price_tier?: string;
+  promotion_id?: string | null;
+};
+
+// Quote results preserve paid-line order, but may insert a gift after its
+// qualifying line. Don't let that shift the displayed price onto another row.
+export function mapVerifiedPricingLines(
+  cart: Array<{ temp_id?: string; item_type?: string; product_id?: string | null }>,
+  quote: VerifiedPricingLine[]
+): Record<string, VerifiedPricingLine> {
+  const paid = quote.filter((line) => line.item_type !== 'gift' && line.item_type !== 'free');
+  const products = cart.filter((line) => line.item_type !== 'gift' && line.item_type !== 'free');
+  if (paid.length !== products.length || paid.some((line, i) => line.product_id !== products[i].product_id)) return {};
+  const mapped: Record<string, VerifiedPricingLine> = {};
+  products.forEach((product, i) => { if (product.temp_id) mapped[product.temp_id] = paid[i]; });
+  return mapped;
+}
