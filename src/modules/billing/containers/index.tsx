@@ -118,13 +118,14 @@ type PricingQuoteItem = {
   discount?: number | string;
   promotion_id?: string | null;
   price_tier?: PriceTier;
+  tax?: number | string;
+  total?: number | string;
+  grand_total?: number | string;
   wholesale_tier_id?: string | null;
   wholesale_tier_name?: string | null;
   price_source?: string | null;
   cost_source?: string | null;
   pricing_snapshot?: Record<string, unknown> | null;
-  total?: number | string;
-  grand_total?: number | string;
 };
 type PricingQuote = { items: PricingQuoteItem[] };
 
@@ -161,7 +162,11 @@ const buildInvoiceDetailsFromSelectedProducts = (
         quantity: product.quantity,
         price: (applied?.price ?? product.price) as never,
         cost: product.cost ?? 0,
-        total: product.total,
+        total: Number(applied?.total ?? product.total),
+        tax: Number(applied?.tax ?? product.tax ?? 0),
+        grand_total: Number(
+          applied?.grand_total ?? product.grand_total ?? applied?.total ?? product.total
+        ),
         sku: product.sku ?? '',
         price_tier: (applied?.price_tier ?? product.price_tier) as IInvoiceProduct['price_tier'],
         wholesale_tier_id: applied?.wholesale_tier_id,

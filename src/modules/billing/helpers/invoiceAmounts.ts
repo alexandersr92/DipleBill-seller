@@ -68,6 +68,7 @@ export type VerifiedPricingLine = {
   price?: number | string;
   discount?: number | string;
   grand_total?: number | string;
+  tax?: number | string;
   total?: number | string;
   price_tier?: string;
   promotion_id?: string | null;
