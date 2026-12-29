@@ -12,7 +12,10 @@ type Numeric = string | number;
 
 interface ServerDraftDetail {
   id: string;
-  item_type: 'product' | 'free';
+  item_type: 'product' | 'free' | 'gift';
+  price_tier?: 'retail' | 'wholesale' | 'gift';
+  promotion_id?: string | null;
+  pricing_snapshot?: { promotion_discount?: Numeric } | null;
   description: string | null;
   product_id: string | null;
   product_name: string | null;
@@ -60,7 +63,10 @@ const toDraft = (data: ServerDraft): IInvoiceDraft => {
   const isCredit = data.is_credit || data.method === 'CREDIT';
   const products: IInvoiceProduct[] = data.invoice_details.map((detail) => ({
     id: detail.id,
-    item_type: detail.item_type,
+    item_type: detail.item_type as IInvoiceProduct['item_type'],
+    price_tier: detail.price_tier,
+    promotion_id: detail.promotion_id,
+    pricing_snapshot: detail.pricing_snapshot,
     description: detail.description,
     product_id: detail.product_id,
     inventory_id: detail.inventory_id,

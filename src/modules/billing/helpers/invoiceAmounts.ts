@@ -8,3 +8,48 @@ export function invoiceAmounts(summary: {
   const balance = Math.max(0, Math.round((grandTotal - (summary.init_payment ?? 0)) * 100)) / 100;
   return { grandTotal, balance };
 }
+
+// The quote includes line discounts and line tax; invoice-level discount/tax
+// remain separate. Credit abonos reduce the balance, never the invoice total.
+export function quotedInvoiceAmounts(
+  items: Array<{ grand_total?: number | string; total?: number | string }>,
+  freeItems: Array<{ grand_total?: number | string; total?: number | string }>,
+  discount: number,
+  tax: number,
+  initialPayment: number
+) {
+  const sum = [...items, ...freeItems].reduce(
+    (total, item) => total + Number(item.grand_total ?? item.total ?? 0), 0
+  );
+  return invoiceAmounts({ total: sum + tax, totalDiscount: discount, init_payment: initialPayment });
+}
+
+export function stripAutomaticPricing<T extends { discount?: number; pricing_snapshot?: { promotion_discount?: number | string } | null; promotion_id?: string | null }>(product: T) {
+  const { pricing_snapshot, promotion_id: _promotionId, ...rest } = product;
+  return { ...rest, discount: Math.max(0, Number(product.discount || 0) - Number(pricing_snapshot?.promotion_discount || 0)) };
+}
+
+export type VerifiedPricingLine = {
+  item_type?: string;
+  product_id?: string | null;
+  price?: number | string;
+  discount?: number | string;
+  grand_total?: number | string;
+  total?: number | string;
+  price_tier?: string;
+  promotion_id?: string | null;
+};
+
+// Quote results preserve paid-line order, but may insert a gift after its
+// qualifying line. Don't let that shift the displayed price onto another row.
+export function mapVerifiedPricingLines(
+  cart: Array<{ temp_id?: string; item_type?: string; product_id?: string | null }>,
+  quote: VerifiedPricingLine[]
+): Record<string, VerifiedPricingLine> {
+  const paid = quote.filter((line) => line.item_type !== 'gift' && line.item_type !== 'free');
+  const products = cart.filter((line) => line.item_type !== 'gift' && line.item_type !== 'free');
+  if (paid.length !== products.length || paid.some((line, i) => line.product_id !== products[i].product_id)) return {};
+  const mapped: Record<string, VerifiedPricingLine> = {};
+  products.forEach((product, i) => { if (product.temp_id) mapped[product.temp_id] = paid[i]; });
+  return mapped;
+}

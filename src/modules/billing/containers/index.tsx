@@ -5,7 +5,7 @@ import ProductTable from '../components/ProductTable';
 import { ConfirmSaleModal } from '../components/ConfirmSaleModal';
 import { CheckClientModal } from '../components/CheckClientModal';
 import { checkSimilarity, isGenericClientName } from '@diplebill/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import {
   Store,
@@ -99,13 +99,31 @@ import { DraftsModal } from '../components/DraftsModal';
 import { SaveDraftModal } from '../components/SaveDraftModal';
 import axiosInstance from '@/helpers/axiosInstance';
 import { getMetadata, setMetadata, metadataKeys } from '@/modules/offline/db';
+import { mapVerifiedPricingLines, quotedInvoiceAmounts, stripAutomaticPricing } from '../helpers/invoiceAmounts';
 
 type FormValues = InferType<typeof billingSchema>;
+type PricingQuoteItem = {
+  item_type?: string;
+  product_id?: string | null;
+  product_name?: string | null;
+  name?: string | null;
+  quantity?: number | string;
+  price?: number | string;
+  discount?: number | string;
+  promotion_id?: string | null;
+  price_tier?: string;
+  total?: number | string;
+  grand_total?: number | string;
+};
+type PricingQuote = { items: PricingQuoteItem[] };
 
 const draftExpirationDate = (value?: string) => {
   if (!value) return new Date();
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseISO(value) : new Date(value);
 };
+
+const isBillableProduct = (product: IInvoiceProduct) =>
+  product.item_type !== 'free' && (product.item_type as string) !== 'gift';
 
 // We already have the products in the exact order the cashier typed them
 // (`productsSelected` in Redux). The server response is only consulted for
@@ -241,6 +259,99 @@ const Billing = () => {
 
   const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
   const [sellerSessionMode, setSellerSessionMode] = useState<'AFTER_EACH_SALE' | 'PERSISTENT'>('AFTER_EACH_SALE');
+  const [priceTier, setPriceTier] = useState<'retail' | 'wholesale'>('retail');
+  const [quoteStatus, setQuoteStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [pricingQuote, setPricingQuote] = useState<PricingQuote | null>(null);
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteRefresh, setQuoteRefresh] = useState(0);
+  const [verifiedFingerprint, setVerifiedFingerprint] = useState<string | null>(null);
+  const confirmedOnlineQuote = useRef<number | null>(null);
+  const selectedClientId = watch('client_id');
+  const quoteFingerprint = useMemo(() => JSON.stringify({
+    client_id: selectedClientId || null,
+    price_tier: priceTier,
+    discount: Number(invoiceCreated.discount || 0),
+    tax: Number(invoiceCreated.tax || 0),
+    items: productsSelected.filter(isBillableProduct).map((p) => ({
+      product_id: p.product_id, inventory_id: p.inventory_id || null, quantity: p.quantity,
+      price: p.price, discount: stripAutomaticPricing(p).discount, tax: p.tax || 0
+    }))
+  }), [selectedClientId, priceTier, productsSelected, invoiceCreated.discount, invoiceCreated.tax]);
+
+  useEffect(() => {
+    if (!isOnline) {
+      setPricingQuote(null);
+      setQuoteStatus('idle');
+      setQuoteError('');
+      return;
+    }
+    const quoteItems = productsSelected.filter(isBillableProduct);
+    if (!quoteItems.length) {
+      setPricingQuote(null);
+      setQuoteStatus('idle');
+      setQuoteError('');
+      return;
+    }
+    let cancelled = false;
+    setQuoteStatus('loading');
+    setPricingQuote(null);
+    setQuoteError('');
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await axiosInstance.post('/v1/invoices/quote', {
+          client_id: selectedClientId || null,
+          invoice_date: format(new Date(), 'yyyy-MM-dd'),
+          items: quoteItems.map((p) => ({
+            product_id: p.product_id,
+            inventory_id: p.inventory_id || undefined,
+            quantity: p.quantity,
+            price_tier: priceTier,
+            price: p.price,
+            discount: stripAutomaticPricing(p).discount,
+            tax: p.tax || 0
+          }))
+        });
+        if (!cancelled) {
+          setPricingQuote((response.data?.data || response.data) as PricingQuote);
+          setVerifiedFingerprint(quoteFingerprint);
+          setQuoteStatus('ready');
+        }
+      } catch {
+        if (!cancelled) {
+          setPricingQuote(null);
+          setQuoteError('No se pudo verificar el precio y las promociones. Reconéctate o vuelve a intentar.');
+          setQuoteStatus('error');
+        }
+      }
+    }, 350);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [quoteFingerprint, isOnline, quoteRefresh]);
+
+  useEffect(() => {
+    if (!selectedClientId && priceTier === 'wholesale') setPriceTier('retail');
+  }, [selectedClientId, priceTier]);
+  useEffect(() => {
+    if (!isOnline && priceTier === 'wholesale') setPriceTier('retail');
+  }, [isOnline, priceTier]);
+  const verifiedQuoteItems: PricingQuoteItem[] = pricingQuote?.items || [];
+  const savedWholesaleNeedsRetail = priceTier === 'retail' && productsSelected.some((product) => (product as { price_tier?: string }).price_tier === 'wholesale');
+  const quoteReady = quoteStatus === 'ready' && verifiedFingerprint === quoteFingerprint && isOnline && !savedWholesaleNeedsRetail;
+  const requiresOnlineReprice = productsSelected.some((p) => {
+    const saved = p as { price_tier?: string; pricing_snapshot?: unknown };
+    return saved.price_tier === 'wholesale' || Boolean(saved.pricing_snapshot);
+  });
+  const verifiedQuoteTotal = quoteReady ? quotedInvoiceAmounts(
+    verifiedQuoteItems,
+    productsSelected.filter((p) => p.item_type === 'free'),
+    Number(invoiceCreated.discount || 0),
+    Number(invoiceCreated.tax || 0),
+    Number(invoiceCreated.init_payment || 0)
+  ).grandTotal : null;
+  useEffect(() => {
+    if (confirmSaleOpen && verifiedQuoteTotal !== null) {
+      confirmedOnlineQuote.current = verifiedQuoteTotal;
+    }
+  }, [confirmSaleOpen, verifiedQuoteTotal]);
 
   useEffect(() => {
     const orgId = currentUser?.orgId;
@@ -417,7 +528,7 @@ const Billing = () => {
     invoiceData: ISingleInvoice,
     detailsWithMatches: { detail: any; match: any; priceToUse: number }[]
   ) => {
-    const mappedProducts: IInvoiceProduct[] = detailsWithMatches.map(
+    const mappedProducts: IInvoiceProduct[] = detailsWithMatches.filter(({ detail }) => detail.item_type !== 'gift').map(
       ({ detail, match, priceToUse }) => {
         const qty = parseFloat(detail.quantity);
         const total = qty * priceToUse;
@@ -426,6 +537,9 @@ const Billing = () => {
 
         return {
           id: detail.product_id,
+          price_tier: detail.price_tier,
+          promotion_id: detail.promotion_id,
+          pricing_snapshot: detail.pricing_snapshot,
           product_id: detail.product_id,
           item_type: detail.item_type || (detail.product_id ? 'product' : 'free'),
           description: detail.description || (detail.product_id ? null : detail.product_name),
@@ -490,7 +604,8 @@ const Billing = () => {
       if (reduxStore.getState().billingSlice.isEditing) dispatch(cancelEditingInvoice());
       setLoadedProformaId(null);
       saleReferenceRef.current = null;
-      dispatch(loadProductsToBilling(draft.products));
+      dispatch(loadProductsToBilling(draft.products.filter((product) => (product.item_type as string) !== 'gift')));
+      setPriceTier(draft.client_id && draft.products.some((product) => (product as { price_tier?: string }).price_tier === 'wholesale') ? 'wholesale' : 'retail');
       setValue('client_id', draft.client_id, { shouldValidate: true });
       setValue('client_name', draft.client_name, { shouldValidate: true });
       setValue('invoice_note', draft.invoice_note || '', { shouldValidate: true });
@@ -533,6 +648,14 @@ const Billing = () => {
   );
 
   const handleSaveDraft = async (referenceName?: string) => {
+    if (!isOnline && requiresOnlineReprice) {
+      toast({ title: 'Conéctate para volver a verificar los precios de este borrador.', variant: 'error' });
+      return;
+    }
+    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+      toast({ title: 'Espera a que se verifique la cotización antes de guardar.', variant: 'error' });
+      return;
+    }
     if (draftSaveInProgress.current) return;
     if (!storeId || (activeDraft && activeDraft.store_id !== storeId)) {
       toast({ title: 'Selecciona la tienda del borrador para guardarlo.', variant: 'error' });
@@ -575,7 +698,10 @@ const Billing = () => {
         isCredit: sellType === SELL_TYPES.CREDITO,
         payment_method: values.payment_method || PAYMENT_METHODS.EFECTIVO,
         invoice_expiration: values.invoice_expiration || '',
-        products: productsSelected,
+        // Gift rows are computed server-side. Do not send a previously quoted
+        // gift back when updating/resuming a draft; the server will re-evaluate it.
+        products: productsSelected.filter((product) => (product.item_type as string) !== 'gift')
+          .map((product) => ({ ...stripAutomaticPricing(product), price_tier: product.item_type === 'free' ? undefined : (isOnline ? priceTier : 'retail') } as any)),
         total,
         discount,
         tax: 0,
@@ -816,6 +942,7 @@ const Billing = () => {
     // La venta se completó (o se limpió el carrito): la próxima venta acuña una
     // referencia nueva.
     saleReferenceRef.current = null;
+    confirmedOnlineQuote.current = null;
     draftSubmissionId.current = null;
     setActiveDraft(null);
     activeDraftRef.current = null;
@@ -921,6 +1048,10 @@ const Billing = () => {
   const onSubmit: SubmitHandler<FormValues> = (values) => {
     if (!currentUser.sellerId) return;
     if (isSubmittingSale) return;
+    if (!isOnline && requiresOnlineReprice) {
+      toast({ title: 'Conéctate para verificar nuevamente los precios guardados.', variant: 'error' });
+      return;
+    }
     if (!storeId) {
       toast({
         title:
@@ -941,6 +1072,11 @@ const Billing = () => {
     if (!saleReferenceRef.current) {
       saleReferenceRef.current = crypto.randomUUID();
     }
+    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+      toast({ title: 'Espera a que se verifique la cotización antes de cobrar.', variant: 'error' });
+      return;
+    }
+    confirmedOnlineQuote.current = verifiedQuoteTotal;
     setPendingFormValues(values);
     setConfirmSaleOpen(true);
   };
@@ -950,6 +1086,23 @@ const Billing = () => {
     paymentMetadata: any,
     isCreditSale: boolean
   ) => {
+    const isOnline = reduxStore.getState().offlineSlice.isOnline;
+    if (!isOnline && requiresOnlineReprice) {
+      toast({ title: 'Conéctate para verificar nuevamente los precios guardados.', variant: 'error' });
+      return;
+    }
+    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+      toast({ title: 'Espera a que se verifique la cotización antes de cobrar.', variant: 'error' });
+      setIsSubmittingSale(false);
+      return;
+    }
+    if (!isOnline && confirmedOnlineQuote.current !== null) {
+      toast({ title: 'Se perdió la conexión. Revisa el total antes de volver a cobrar.', variant: 'error' });
+      setConfirmSaleOpen(false);
+      setPendingFormValues(null);
+      confirmedOnlineQuote.current = null;
+      return;
+    }
     if (isSubmittingSale) return;
     if (!pendingFormValues || !currentUser.sellerId) {
       setConfirmSaleOpen(false);
@@ -957,7 +1110,6 @@ const Billing = () => {
     }
 
     const submittedDraft = activeDraftRef.current;
-    const isOnline = reduxStore.getState().offlineSlice.isOnline;
     if (submittedDraft && submittedDraft.store_id !== storeId) {
       toast({ title: 'Selecciona la tienda del borrador para facturarlo.', variant: 'error' });
       return;
@@ -987,9 +1139,20 @@ const Billing = () => {
     const finalIsCredit =
       isCreditSale !== undefined ? isCreditSale : sellType === SELL_TYPES.CREDITO;
 
+    const submitTotal = isOnline && verifiedQuoteTotal !== null ? verifiedQuoteTotal : Number(invoiceCreated.grand_total || 0);
+    const initialPayment = Number(invoiceCreated.init_payment || 0);
+    if (finalIsCredit && (initialPayment < 0 || initialPayment > submitTotal)) {
+      toast({ title: 'El abono inicial no puede superar el total de la factura.', variant: 'error' });
+      setIsSubmittingSale(false);
+      setConfirmSaleOpen(false);
+      return;
+    }
+
     saleReferenceRef.current ??= crypto.randomUUID();
     const invoice: any = {
       ...invoiceCreated,
+      grand_total: submitTotal,
+      ...(isOnline && verifiedQuoteTotal !== null ? { pricing_expected_total: verifiedQuoteTotal } : {}),
       // Idempotencia: MISMA referencia en todos los reintentos de esta venta
       // (acuñada al abrir la confirmación). El backend deduplica por uuid, así
       // que un reintento tras un error no crea una factura duplicada.
@@ -1013,8 +1176,9 @@ const Billing = () => {
       seller_id: currentUser.sellerId,
       cash_session_id: sellType === SELL_TYPES.PROFORMA ? null : cashSessionId,
       invoice_note: finalNote,
-      products: productsSelected.map((product) => ({
-        ...product,
+      products: productsSelected.filter((product) => (product.item_type as string) !== 'gift').map((product) => ({
+        ...stripAutomaticPricing(product),
+        price_tier: product.item_type === 'free' ? undefined : (isOnline ? priceTier : 'retail'),
         item_type: product.item_type || 'product',
         description: product.item_type === 'free' ? (product.description || product.name) : null,
         product_id: product.item_type === 'free' ? null : product.product_id,
@@ -1040,10 +1204,7 @@ const Billing = () => {
         const response = await dispatch(
           replaceInvoice({ id: editingInvoiceId!, billing: invoice as any })
         ).unwrap();
-        orderedInvoice = buildInvoiceDetailsFromSelectedProducts(
-          response.invoice,
-          productsSelected
-        );
+        orderedInvoice = response.invoice?.invoice_details?.length ? response.invoice : buildInvoiceDetailsFromSelectedProducts(response.invoice, productsSelected);
 
         toast({
           title: 'Factura editada y reemplazada exitosamente!',
@@ -1056,7 +1217,9 @@ const Billing = () => {
           Object.assign(invoice, await shareDraftForCheckout(submittedDraft));
         }
         const response = await dispatch(createBilling(invoice as any)).unwrap();
-        orderedInvoice = buildInvoiceDetailsFromSelectedProducts(response.data, productsSelected);
+        orderedInvoice = response.data?.invoice_details?.length
+          ? response.data
+          : buildInvoiceDetailsFromSelectedProducts(response.data, productsSelected);
 
         toast({
           title: 'Venta realizada exitosamente!',
@@ -1075,6 +1238,18 @@ const Billing = () => {
       // La red se cayó a mitad del envío: encolar offline. Es seguro aunque el
       // servidor haya alcanzado a recibir el POST, porque la sincronización
       // reutiliza el mismo offline_reference y el backend deduplica.
+      if (axios.isAxiosError(error) && error.response?.status === 409 && verifiedQuoteTotal !== null) {
+        setPricingQuote(null);
+        setVerifiedFingerprint(null);
+        setQuoteStatus('loading');
+        setQuoteRefresh((value) => value + 1);
+        toast({ title: 'La cotización cambió. Revisa el nuevo total antes de cobrar.', variant: 'error' });
+        return;
+      }
+      if (axios.isAxiosError(error) && !error.response && verifiedQuoteTotal !== null) {
+        toast({ title: 'Conexión interrumpida; reconéctate para confirmar esta venta sin cambiar su precio.', variant: 'error' });
+        return;
+      }
       if (axios.isAxiosError(error) && !error.response && !isEditing && !submittedDraft) {
         await handleOfflineSale(invoice, finalIsCredit);
         return;
@@ -1119,6 +1294,7 @@ const Billing = () => {
       setConfirmSaleOpen(false);
       setPendingFormValues(null);
       setIsSubmittingSale(false);
+      confirmedOnlineQuote.current = null;
     }
   };
 
@@ -1585,6 +1761,8 @@ const Billing = () => {
         onSubmit={handleSubmit(onSubmit)}>
         <ProductTable
           sellType={sellType}
+          verifiedTotal={verifiedQuoteTotal}
+          verifiedLines={quoteReady ? mapVerifiedPricingLines(productsSelected, verifiedQuoteItems) : undefined}
           productSearchRef={productSearchRef}
           headerContent={
             <section className="flex-shrink-0 relative rounded-md shadow-xs px-3.5 py-2.5 border mb-0 before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md bg-card">
@@ -1651,6 +1829,7 @@ const Billing = () => {
                           setValue('client_id', client.id);
                           setValue('client_name', client.name);
                           setIsClientSelected(true);
+                          setPriceTier('retail');
                         }}
                         onAfterSelect={() => focusElement(productSearchRef.current)}
                         placeholder="Seleccionar Cliente"
@@ -1661,6 +1840,19 @@ const Billing = () => {
                       />
                     )}
                   />
+                  <div className="mt-2 flex items-center gap-2">
+                    <Label htmlFor="price-tier" className="text-[11px] text-muted-foreground whitespace-nowrap">Tarifa</Label>
+                    <Select value={priceTier} onValueChange={(value: 'retail' | 'wholesale') => setPriceTier(value)}>
+                      <SelectTrigger id="price-tier" className="h-8 text-xs" disabled={!selectedClientId || !isOnline}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="retail">Precio regular</SelectItem>
+                        <SelectItem value="wholesale">Precio mayorista</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {!selectedClientId && <span className="text-[10px] text-muted-foreground">Selecciona un cliente registrado</span>}
+                  </div>
                 </div>
 
                 <div className="w-full">
@@ -1708,7 +1900,7 @@ const Billing = () => {
                     type="submit"
                     tabIndex={-1}
                     ref={buttonRef}
-                    disabled={isSubmittingSale}
+                    disabled={isSubmittingSale || (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)}
                     className="hidden lg:inline-flex w-full min-w-0 flex-wrap whitespace-normal bg-sale-accent text-sale-accent-foreground hover:bg-sale-accent/90 gap-x-2 gap-y-1 h-auto min-h-11 px-2 text-base font-black shadow-md border border-border">
                     <span className="min-w-0">{isEditing ? 'Guardar' : 'Realizar venta'}</span>
                     <kbd className="hidden [@media(hover:hover)_and_(pointer:fine)]:inline-flex shrink-0 items-center whitespace-nowrap rounded border border-sale-accent-foreground/30 bg-sale-accent-foreground/10 px-1.5 py-0.5 text-[10px] font-medium leading-none">
@@ -1750,7 +1942,7 @@ const Billing = () => {
                 }}
                 type="button"
                 tabIndex={-1}
-                disabled={isSubmittingSale || isEditing}
+                disabled={isSubmittingSale || isEditing || (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)}
                 variant="outline"
                 className="w-full min-w-0 h-auto min-h-11 whitespace-normal px-2 text-sm font-bold border-amber-500/50 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30">
                 <Bookmark className="w-4 h-4 mr-1.5 text-amber-500" />
@@ -1768,15 +1960,48 @@ const Billing = () => {
             </Button>
           </div>
         </ProductTable>
+        {isOnline && productsSelected.some(isBillableProduct) && (
+          <section aria-live="polite" className="rounded-md border px-3 py-2 text-xs bg-card flex-shrink-0">
+            {savedWholesaleNeedsRetail && <p className="text-destructive">Para usar precio regular, elimina los productos guardados con tarifa mayorista y agrégalos de nuevo desde el catálogo.</p>}
+            {quoteStatus === 'loading' && <p className="text-muted-foreground">Verificando precio, descuentos y regalos…</p>}
+            {quoteStatus === 'error' && <div className="flex items-center justify-between gap-2"><p className="text-destructive">{quoteError}</p><Button type="button" variant="outline" size="sm" onClick={() => setQuoteRefresh((value) => value + 1)}>Reintentar</Button></div>}
+            {quoteReady && (
+              <div className="space-y-1">
+                <div className="flex justify-between gap-3 font-semibold">
+                  <span>{priceTier === 'wholesale' ? 'Cotización mayorista verificada' : 'Cotización verificada'}</span>
+                  <span>C$ {(verifiedQuoteTotal ?? 0).toFixed(2)}</span>
+                </div>
+                <div className="max-h-28 overflow-y-auto divide-y divide-border/60">
+                  {verifiedQuoteItems.map((item, index) => (
+                    <div key={`${item.product_id || 'free'}-${index}`} className="flex items-start justify-between gap-3 py-1">
+                      <span className={item.item_type === 'gift' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
+                        {item.item_type === 'gift' ? '🎁 Regalo · ' : ''}{item.product_name || item.name || (item.item_type === 'gift' ? 'Producto promocional' : 'Producto')}
+                        {' '}× {item.quantity} · C$ {Number(item.price || 0).toFixed(2)} c/u
+                        {Number(item.discount || 0) > 0 && <span className="text-emerald-700 dark:text-emerald-400"> · −C$ {Number(item.discount).toFixed(2)}{item.promotion_id ? ' promo' : ''}</span>}
+                      </span>
+                      <span className="font-medium whitespace-nowrap">C$ {Number(item.grand_total ?? item.total ?? 0).toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+                {priceTier === 'wholesale' && <p className="text-muted-foreground">La tarifa mayorista solo se confirma para el cliente registrado seleccionado.</p>}
+              </div>
+            )}
+          </section>
+        )}
+        {!isOnline && productsSelected.length > 0 && (
+          <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            Sin conexión: no se pueden verificar promociones ni precios mayoristas. La venta queda en cola con precio regular y el servidor puede recalcularla al sincronizar.
+          </p>
+        )}
         <div className="flex shrink-0 items-center justify-between gap-2 border-t pt-2 lg:hidden">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Total</p>
-            <strong className="tabular-nums">C$ {Number(invoiceCreated.grand_total ?? 0).toFixed(2)}</strong>
+            <strong className="tabular-nums">C$ {Number(verifiedQuoteTotal ?? invoiceCreated.grand_total ?? 0).toFixed(2)}</strong>
           </div>
           <Button
             type="button"
             className="min-h-11 bg-sale-accent text-sale-accent-foreground"
-            disabled={isSubmittingSale}
+            disabled={isSubmittingSale || (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)}
             onClick={() => buttonRef.current?.click()}>
             {isEditing ? 'Guardar' : 'Cobrar'}
           </Button>
@@ -1784,10 +2009,10 @@ const Billing = () => {
       </form>
 
       <ConfirmSaleModal
-        open={confirmSaleOpen}
+        open={confirmSaleOpen && (!isOnline || !productsSelected.some(isBillableProduct) || quoteReady)}
         sellType={sellType}
         clientName={getValues('client_name') ?? ''}
-        total={invoiceCreated.grand_total ?? 0}
+        total={verifiedQuoteTotal ?? invoiceCreated.grand_total ?? 0}
         expirationDate={
           sellType === SELL_TYPES.CREDITO && pendingFormValues?.invoice_expiration
             ? format(new Date(pendingFormValues.invoice_expiration), "d 'de' MMMM, yyyy", {
@@ -1800,6 +2025,7 @@ const Billing = () => {
           if (isSubmittingSale) return;
           setConfirmSaleOpen(false);
           setPendingFormValues(null);
+          confirmedOnlineQuote.current = null;
         }}
         onConfirm={handleConfirmedSubmit}
       />
@@ -1850,7 +2076,7 @@ const Billing = () => {
           onSave={handleSaveDraft}
           clientName={getValues('client_name') || 'EVENTUAL'}
           totalItems={productsSelected.reduce((acc, p) => acc + (p.quantity || 0), 0)}
-          grandTotal={productsSelected.reduce((acc, p) => acc + (p.grand_total || 0), 0)}
+          grandTotal={verifiedQuoteTotal ?? productsSelected.reduce((acc, p) => acc + (p.grand_total || 0), 0)}
           initialReference={activeDraft?.reference_name || ''}
           isExistingDraft={!!activeDraft}
           isSaving={isSavingDraft}
