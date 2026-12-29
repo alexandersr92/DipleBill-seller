@@ -41,6 +41,7 @@ interface IOrderSummary {
 
 interface IProductTableProps {
   sellType: string;
+  advancedPricing?: boolean;
   verifiedTotal?: number | null;
   verifiedLines?: Record<string, VerifiedPricingLine>;
   productSearchRef?: RefObject<HTMLInputElement>;
@@ -50,6 +51,7 @@ interface IProductTableProps {
 
 const ProductTable = ({
   sellType,
+  advancedPricing = false,
   verifiedTotal,
   verifiedLines = {},
   productSearchRef,
@@ -422,10 +424,10 @@ const ProductTable = ({
                     Cantidad
                   </TableHead>
                   <TableHead className="w-[120px] text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider h-8">
-                    Precio base
+                    {advancedPricing ? 'Precio base' : 'Precio'}
                   </TableHead>
                   <TableHead className="w-[120px] text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider h-8">
-                    Subtotal base
+                    {advancedPricing ? 'Subtotal base' : 'Subtotal'}
                   </TableHead>
                   <TableHead className="text-muted-foreground text-center py-1.5 px-2 text-xs font-semibold uppercase tracking-wider w-[90px] h-8">
                     Acciones
@@ -521,12 +523,12 @@ const ProductTable = ({
                             }
                           />
                         </div>
-                        {manual && product.item_type !== 'free' && (
+                        {advancedPricing && manual && product.item_type !== 'free' && (
                           <div className="mt-1 text-[11px] text-muted-foreground">
                             Precio manual {isOnline && <button type="button" className="underline text-sale-accent" onClick={() => dispatch(resetManualPrice(product.temp_id ?? ''))}>Restaurar</button>}
                           </div>
                         )}
-                        {!manual && (pricedDifferently || wholesaleApplied) && (
+                        {advancedPricing && !manual && (pricedDifferently || wholesaleApplied) && (
                           <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                             {wholesaleApplied
                               ? `Mayorista${applied.wholesale_tier_name ? ` · ${applied.wholesale_tier_name}` : ''}`
@@ -663,7 +665,7 @@ const ProductTable = ({
                   </TableCell>
                 </TableRow>
                 <TableRow>
-                  <TableCell className="text-left text-xs">Subtotal base </TableCell>
+                  <TableCell className="text-left text-xs">{advancedPricing ? 'Subtotal base' : 'Subtotal'} </TableCell>
                   <TableCell className="text-right font-bold text-sm">
                     {currencyFormatter({ currency: 'NIO', value: orderSummary.total })}
                   </TableCell>

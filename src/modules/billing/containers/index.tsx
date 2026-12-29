@@ -1,3 +1,4 @@
+import { useAdvancedPricing } from '../hooks/useAdvancedPricing';
 import { hasManualPrice } from '../helpers/invoiceAmounts';
 import axios from 'axios';
 import { Label } from '@/components/ui/label';
@@ -285,6 +286,7 @@ const Billing = () => {
   const [loadedProformaId, setLoadedProformaId] = useState<string | null>(null);
 
   const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
+  const advancedPricing = useAdvancedPricing(currentUser.orgId, isOnline);
   const [sellerSessionMode, setSellerSessionMode] = useState<'AFTER_EACH_SALE' | 'PERSISTENT'>(
     'AFTER_EACH_SALE'
   );
@@ -325,7 +327,7 @@ const Billing = () => {
   );
 
   useEffect(() => {
-    if (!isOnline) {
+    if (!isOnline || !advancedPricing) {
       setPricingQuote(null);
       setQuoteStatus('idle');
       setQuoteError('');
@@ -381,11 +383,11 @@ const Billing = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [quoteFingerprint, isOnline, quoteRefresh, selectedClientId, storeId]);
+  }, [quoteFingerprint, isOnline, advancedPricing, quoteRefresh, selectedClientId, storeId]);
 
   useEffect(() => {
-    if (!selectedClientId && priceTier === 'wholesale') setPriceTier('retail');
-  }, [selectedClientId, priceTier]);
+    if ((!advancedPricing || !selectedClientId) && priceTier === 'wholesale') setPriceTier('retail');
+  }, [advancedPricing, selectedClientId, priceTier]);
   useEffect(() => {
     if (!isOnline && priceTier === 'wholesale') setPriceTier('retail');
   }, [isOnline, priceTier]);
@@ -396,7 +398,7 @@ const Billing = () => {
       (product) => (product as { price_tier?: string }).price_tier === 'wholesale'
     );
   const quoteReady =
-    quoteStatus === 'ready' &&
+    advancedPricing && quoteStatus === 'ready' &&
     verifiedFingerprint === quoteFingerprint &&
     isOnline &&
     !savedWholesaleNeedsRetail;
@@ -739,14 +741,14 @@ const Billing = () => {
   );
 
   const handleSaveDraft = async (referenceName?: string) => {
-    if (!isOnline && needsReprice) {
+    if ((!isOnline || !advancedPricing) && needsReprice) {
       toast({
-        title: 'Conéctate para volver a verificar los precios de este borrador.',
+        title: 'Este borrador contiene precios avanzados. Habilitá la configuración y conectate, o volvé a agregar los productos.',
         variant: 'error'
       });
       return;
     }
-    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+    if (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
       toast({
         title: 'Espera a que se verifique la cotización antes de guardar.',
         variant: 'error'
@@ -803,9 +805,9 @@ const Billing = () => {
             (product) =>
               ({
                 ...stripAutomaticPricing(product),
-                manual_price: product.item_type === 'free' ? undefined : !isOnline || hasManualPrice(product),
+                manual_price: product.item_type === 'free' ? undefined : !advancedPricing || !isOnline || hasManualPrice(product),
                 price_tier:
-                  product.item_type === 'free' ? undefined : isOnline ? priceTier : 'retail'
+                  product.item_type === 'free' ? undefined : advancedPricing && isOnline ? priceTier : 'retail'
               }) as any
           ),
         total,
@@ -1154,9 +1156,9 @@ const Billing = () => {
   const onSubmit: SubmitHandler<FormValues> = (values) => {
     if (!currentUser.sellerId) return;
     if (isSubmittingSale) return;
-    if (!isOnline && needsReprice) {
+    if ((!isOnline || !advancedPricing) && needsReprice) {
       toast({
-        title: 'Conéctate para verificar nuevamente los precios guardados.',
+        title: 'Este documento contiene precios avanzados. Habilitá la configuración y conectate, o volvé a agregar los productos.',
         variant: 'error'
       });
       return;
@@ -1181,7 +1183,7 @@ const Billing = () => {
     if (!saleReferenceRef.current) {
       saleReferenceRef.current = crypto.randomUUID();
     }
-    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+    if (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
       toast({
         title: 'Espera a que se verifique la cotización antes de cobrar.',
         variant: 'error'
@@ -1199,14 +1201,14 @@ const Billing = () => {
     isCreditSale: boolean
   ) => {
     const isOnline = reduxStore.getState().offlineSlice.isOnline;
-    if (!isOnline && needsReprice) {
+    if ((!isOnline || !advancedPricing) && needsReprice) {
       toast({
-        title: 'Conéctate para verificar nuevamente los precios guardados.',
+        title: 'Este documento contiene precios avanzados. Habilitá la configuración y conectate, o volvé a agregar los productos.',
         variant: 'error'
       });
       return;
     }
-    if (isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
+    if (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady) {
       toast({
         title: 'Espera a que se verifique la cotización antes de cobrar.',
         variant: 'error'
@@ -1309,8 +1311,8 @@ const Billing = () => {
         .filter((product) => (product.item_type as string) !== 'gift')
         .map((product) => ({
           ...stripAutomaticPricing(product),
-          manual_price: product.item_type === 'free' ? undefined : !isOnline || hasManualPrice(product),
-          price_tier: product.item_type === 'free' ? undefined : isOnline ? priceTier : 'retail',
+          manual_price: product.item_type === 'free' ? undefined : !advancedPricing || !isOnline || hasManualPrice(product),
+          price_tier: product.item_type === 'free' ? undefined : advancedPricing && isOnline ? priceTier : 'retail',
           item_type: product.item_type || 'product',
           description: product.item_type === 'free' ? product.description || product.name : null,
           product_id: product.item_type === 'free' ? null : product.product_id,
@@ -1912,6 +1914,7 @@ const Billing = () => {
         onSubmit={handleSubmit(onSubmit)}>
         <ProductTable
           sellType={sellType}
+          advancedPricing={advancedPricing}
           verifiedTotal={verifiedQuoteTotal}
           verifiedLines={
             quoteReady ? mapVerifiedPricingLines(productsSelected, verifiedQuoteItems) : undefined
@@ -1983,7 +1986,7 @@ const Billing = () => {
                           setValue('client_name', client.name);
                           setIsClientSelected(true);
                           setPriceTier(
-                            client.wholesale_tier_id || client.wholesaler ? 'wholesale' : 'retail'
+                            advancedPricing && (client.wholesale_tier_id || client.wholesaler) ? 'wholesale' : 'retail'
                           );
                         }}
                         onAfterSelect={() => focusElement(productSearchRef.current)}
@@ -1995,7 +1998,7 @@ const Billing = () => {
                       />
                     )}
                   />
-                  <div className="mt-2 flex items-center gap-2">
+                  {advancedPricing && <div className="mt-2 flex items-center gap-2">
                     <Label
                       htmlFor="price-tier"
                       className="text-[11px] text-muted-foreground whitespace-nowrap">
@@ -2020,7 +2023,7 @@ const Billing = () => {
                         Selecciona un cliente registrado
                       </span>
                     )}
-                  </div>
+                  </div>}
                 </div>
 
                 <div className="w-full">
@@ -2070,7 +2073,7 @@ const Billing = () => {
                     ref={buttonRef}
                     disabled={
                       isSubmittingSale ||
-                      (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
+                      (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
                     }
                     className="hidden lg:inline-flex w-full min-w-0 flex-wrap whitespace-normal bg-sale-accent text-sale-accent-foreground hover:bg-sale-accent/90 gap-x-2 gap-y-1 h-auto min-h-11 px-2 text-base font-black shadow-md border border-border">
                     <span className="min-w-0">{isEditing ? 'Guardar' : 'Realizar venta'}</span>
@@ -2116,7 +2119,7 @@ const Billing = () => {
                 disabled={
                   isSubmittingSale ||
                   isEditing ||
-                  (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
+                  (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
                 }
                 variant="outline"
                 className="w-full min-w-0 h-auto min-h-11 whitespace-normal px-2 text-sm font-bold border-amber-500/50 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30">
@@ -2135,7 +2138,8 @@ const Billing = () => {
             </Button>
           </div>
         </ProductTable>
-        {isOnline && productsSelected.some(isBillableProduct) && (
+        {!advancedPricing && needsReprice && <p className="text-xs text-destructive">Este documento contiene precios avanzados. Habilitá la configuración o volvé a agregar los productos.</p>}
+        {advancedPricing && isOnline && productsSelected.some(isBillableProduct) && (
           <section
             aria-live="polite"
             className="rounded-md border px-3 py-2 text-xs bg-card flex-shrink-0">
@@ -2229,7 +2233,7 @@ const Billing = () => {
             className="min-h-11 bg-sale-accent text-sale-accent-foreground"
             disabled={
               isSubmittingSale ||
-              (isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
+              (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
             }
             onClick={() => buttonRef.current?.click()}>
             {isEditing ? 'Guardar' : 'Cobrar'}
@@ -2239,7 +2243,7 @@ const Billing = () => {
 
       <ConfirmSaleModal
         open={
-          confirmSaleOpen && (!isOnline || !productsSelected.some(isBillableProduct) || quoteReady)
+          confirmSaleOpen && (!advancedPricing || !isOnline || !productsSelected.some(isBillableProduct) || quoteReady)
         }
         sellType={sellType}
         clientName={getValues('client_name') ?? ''}
