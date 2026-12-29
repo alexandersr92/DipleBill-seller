@@ -63,7 +63,6 @@ import {
   clearInvoice,
   resetProductsInvoice,
   updateInvoice,
-  addProductsToBilling,
   cancelEditingInvoice,
   loadProductsToBilling
 } from '../slices/billingSlice';
@@ -85,7 +84,6 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import SearchSelect from '../../../components/ui/SearchSelect';
 import { ActionButtons } from '../components/ActionButtons';
 import { store as reduxStore } from '@/store/store';
-import { findByBarcodeOffline } from '@/modules/offline/productSearch';
 import { nextOfflineNumber, queueOfflineInvoice } from '@/modules/offline/offlineInvoice';
 import { OfflineStatusBadge } from '@/modules/offline/components/OfflineStatusBadge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -184,6 +182,11 @@ const buildInvoiceDetailsFromSelectedProducts = (
 const Billing = () => {
   const formRef = useRef<HTMLFormElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const [scanPending,setScanPending]=useState(0);
+  const scanPendingRef=useRef(0);
+  const [scanResetKey,setScanResetKey]=useState(0);
+  const handleScanPending=useCallback((n:number)=>{scanPendingRef.current=n;setScanPending(n)},[]);
+
   // SEGURIDAD/idempotencia: una MISMA clave por venta lógica. Antes se generaba
   // un uuid nuevo en cada intento de submit -> si el POST se comitía pero el
   // cliente veía un error y el cajero reintentaba, se creaba una factura
@@ -215,6 +218,7 @@ const Billing = () => {
   };
 
   const handleSellerLogout = () => {
+    setScanResetKey(k=>k+1);
     localStorage.removeItem('seller_id');
     localStorage.removeItem('seller_name');
     localStorage.removeItem('seller_code');
@@ -222,6 +226,7 @@ const Billing = () => {
   };
 
   const handleFullLogout = () => {
+    setScanResetKey(k=>k+1);
     localStorage.clear();
     dispatch(performLogout());
   };
@@ -287,6 +292,26 @@ const Billing = () => {
 
   const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
   const advancedPricing = useAdvancedPricing(currentUser.orgId, isOnline);
+  const [inventoryAuditAvailable,setInventoryAuditAvailable]=useState(false);
+  useEffect(()=>{
+    let alive=true, checking=false;
+    setInventoryAuditAvailable(false);
+    const check=async()=>{
+      if(!isOnline||!storeId||!currentUser.sellerId||checking)return;
+      checking=true;
+      try{
+        const config={timeout:8000,skipGlobalErrorToast:true,skipOfflineDetection:true,params:{store_id:storeId,seller_id:currentUser.sellerId}};
+        const res=await axiosInstance.get('/v1/inventory-audits/available',config);
+        if(alive)setInventoryAuditAvailable(res.data.available===true);
+      }catch{/* A transient timeout should not hide a previously activated inventory. */}
+      finally{checking=false}
+    };
+    void check();
+    const timer=window.setInterval(()=>void check(),15000);
+    window.addEventListener('focus',check);
+    return()=>{alive=false;window.clearInterval(timer);window.removeEventListener('focus',check)};
+  },[isOnline,storeId,currentUser.sellerId]);
+
   const [sellerSessionMode, setSellerSessionMode] = useState<'AFTER_EACH_SALE' | 'PERSISTENT'>(
     'AFTER_EACH_SALE'
   );
@@ -297,6 +322,16 @@ const Billing = () => {
   const [quoteRefresh, setQuoteRefresh] = useState(0);
   const [verifiedFingerprint, setVerifiedFingerprint] = useState<string | null>(null);
   const confirmedOnlineQuote = useRef<number | null>(null);
+  const previousAdvancedPricing = useRef(advancedPricing);
+  useEffect(()=>{
+    if(previousAdvancedPricing.current===advancedPricing)return;
+    previousAdvancedPricing.current=advancedPricing;
+    confirmedOnlineQuote.current=null;
+    if(confirmSaleOpen&&!isSubmittingSale){
+      setConfirmSaleOpen(false);setPendingFormValues(null);
+      toast({title:'La configuración de precios cambió. Revisá el total antes de cobrar.',variant:'default'});
+    }
+  },[advancedPricing,confirmSaleOpen,isSubmittingSale,toast]);
   const selectedClientId = watch('client_id');
   const quoteFingerprint = useMemo(
     () =>
@@ -610,6 +645,7 @@ const Billing = () => {
     invoiceData: ISingleInvoice,
     detailsWithMatches: { detail: any; match: any; priceToUse: number }[]
   ) => {
+    setScanResetKey(k=>k+1);
     const mappedProducts: IInvoiceProduct[] = detailsWithMatches
       .filter(({ detail }) => detail.item_type !== 'gift')
       .map(({ detail, match, priceToUse }) => {
@@ -683,6 +719,8 @@ const Billing = () => {
 
   const handleLoadDraft = useCallback(
     (draft: IInvoiceDraft) => {
+      if(scanPendingRef.current>0){toast({title:'Esperá los escaneos pendientes antes de cargar un borrador.',variant:'error'});return}
+      setScanResetKey(k=>k+1);
       if (reduxStore.getState().billingSlice.isEditing) dispatch(cancelEditingInvoice());
       setLoadedProformaId(null);
       saleReferenceRef.current = null;
@@ -725,6 +763,7 @@ const Billing = () => {
 
   const handleInvoiceDraft = useCallback(
     (draft: IInvoiceDraft) => {
+      if(scanPendingRef.current>0)return;
       handleLoadDraft(draft);
       setPendingFormValues({
         client_id: draft.client_id,
@@ -741,6 +780,7 @@ const Billing = () => {
   );
 
   const handleSaveDraft = async (referenceName?: string) => {
+    if(scanPendingRef.current>0){toast({title:'Esperá a que terminen los escaneos.',variant:'error'});return}
     if ((!isOnline || !advancedPricing) && needsReprice) {
       toast({
         title: 'Este borrador contiene precios avanzados. Habilitá la configuración y conectate, o volvé a agregar los productos.',
@@ -934,6 +974,7 @@ const Billing = () => {
   };
 
   const handleCancelInvoice = () => {
+    if(scanPendingRef.current>0){toast({title:'Esperá o descartá las lecturas pendientes antes de cancelar la factura.',variant:'error'});return}
     clearForm();
     if (isEditing) {
       dispatch(cancelEditingInvoice());
@@ -1036,6 +1077,7 @@ const Billing = () => {
   }, [watch, dispatch]);
 
   const clearForm = () => {
+    setScanResetKey(k=>k+1);
     setSellType(SELL_TYPES.CONTADO);
     setIsClientSelected(false);
     setValue('invoice_date', new Date().toString(), { shouldValidate: true });
@@ -1154,6 +1196,7 @@ const Billing = () => {
   };
 
   const onSubmit: SubmitHandler<FormValues> = (values) => {
+    if(scanPendingRef.current>0){toast({title:'Esperá a que terminen los escaneos antes de cobrar.',variant:'error'});return}
     if (!currentUser.sellerId) return;
     if (isSubmittingSale) return;
     if ((!isOnline || !advancedPricing) && needsReprice) {
@@ -1200,6 +1243,7 @@ const Billing = () => {
     paymentMetadata: any,
     isCreditSale: boolean
   ) => {
+    if(scanPendingRef.current>0){toast({title:'Esperá los escaneos pendientes.',variant:'error'});return}
     const isOnline = reduxStore.getState().offlineSlice.isOnline;
     if ((!isOnline || !advancedPricing) && needsReprice) {
       toast({
@@ -1626,6 +1670,7 @@ const Billing = () => {
           break;
         case 'F8':
           event.preventDefault();
+          if(scanPendingRef.current>0){toast({title:'Hay escaneos pendientes.',variant:'error'});break}
           handleCancelInvoice();
           toast({
             title: 'Factura limpiada',
@@ -1644,118 +1689,7 @@ const Billing = () => {
     };
   }, [sellType, isClientSelected, setValue, confirmSaleOpen, checkClientModalOpen, allowProformas]);
 
-  // Lector de Código de Barras Global
-  useEffect(() => {
-    // Un lector de barras envía todos los caracteres en RÁFAGA (casi sin tiempo
-    // entre teclas) y termina con Enter. Se acumula SOLO mientras las teclas
-    // llegan en ráfaga; cualquier pausa (tipeo humano en un campo, o tras
-    // imprimir/cambiar de foco) reinicia el buffer. Antes el buffer se acumulaba
-    // para siempre una vez que tenía contenido, así que el nombre del cliente +
-    // el producto + el código se concatenaban en un "código" gigante inexistente.
-    let buffer = '';
-    let lastKeyTime = 0;
-    const BURST_GAP_MS = 50;
-
-    const handleBarcodeScan = async (e: KeyboardEvent) => {
-      if (e.repeat) return; // ignorar auto-repetición al mantener una tecla
-
-      const currentTime = Date.now();
-      const gap = currentTime - lastKeyTime;
-      lastKeyTime = currentTime;
-
-      if (e.key === 'Enter') {
-        const barcode = buffer.trim();
-        const wasBurst = gap < BURST_GAP_MS;
-        buffer = '';
-        // Solo procesar si el buffer llegó como ráfaga de lector, no tipeo humano.
-        if (barcode.length < 3 || !wasBurst) return;
-
-        e.preventDefault();
-        e.stopPropagation();
-
-        toast({
-          title: `Código leído: ${barcode}`,
-          variant: 'default',
-          duration: 1200
-        });
-
-        try {
-          let exactProduct: any = null;
-          const isOnline = reduxStore.getState().offlineSlice.isOnline;
-
-          if (!isOnline && storeId) {
-            exactProduct = await findByBarcodeOffline(storeId, barcode);
-          } else {
-            try {
-              const response = await getBillingProductsApi({
-                search: barcode,
-                storeId: storeId || ''
-              });
-              const items = Array.isArray(response?.data) ? response.data : [];
-              exactProduct = items.find(
-                (p: any) => p.barcode?.toLowerCase() === barcode.toLowerCase()
-              );
-            } catch (scanError) {
-              // Red caída sin evento offline todavía: responder desde el caché.
-              if (axios.isAxiosError(scanError) && !scanError.response && storeId) {
-                exactProduct = await findByBarcodeOffline(storeId, barcode);
-              } else {
-                throw scanError;
-              }
-            }
-          }
-
-          if (exactProduct) {
-            dispatch(
-              addProductsToBilling({
-                ...exactProduct,
-                quantity: 1,
-                total: exactProduct.price,
-                tax: 0,
-                grand_total: exactProduct.price,
-                discount: 0
-              })
-            );
-            toast({
-              title: `${exactProduct.name} agregado`,
-              variant: 'success',
-              duration: 1500
-            });
-          } else {
-            toast({
-              title: `Código "${barcode}" no encontrado.`,
-              variant: 'error'
-            });
-          }
-        } catch (err) {
-          console.error('Error al escanear código de barra:', err);
-        }
-        return;
-      }
-
-      // Solo caracteres imprimibles de un símbolo.
-      if (e.key.length !== 1) return;
-
-      // Dentro de la ráfaga → se acumula; una pausa → empieza de cero (así el
-      // tipeo humano nunca se concatena y un buffer sucio se auto-limpia).
-      buffer = gap < BURST_GAP_MS ? buffer + e.key : e.key;
-    };
-
-    // Al imprimir / cambiar de pestaña / perder el foco, descartar cualquier resto
-    // del buffer (evita que lo que quede se pegue a la próxima lectura).
-    const resetBuffer = () => {
-      buffer = '';
-    };
-
-    window.addEventListener('keydown', handleBarcodeScan);
-    window.addEventListener('blur', resetBuffer);
-    document.addEventListener('visibilitychange', resetBuffer);
-    return () => {
-      window.removeEventListener('keydown', handleBarcodeScan);
-      window.removeEventListener('blur', resetBuffer);
-      document.removeEventListener('visibilitychange', resetBuffer);
-    };
-  }, [storeId, dispatch]);
+  // Scanner handling is centralized in the product search field and its serial queue.
 
   return (
     <div className="h-[calc(100dvh-var(--bottom-nav-height))] flex flex-col overflow-hidden w-full select-none bg-background">
@@ -1803,6 +1737,7 @@ const Billing = () => {
 
         {/* Lado Derecho: Usuario / Dropdown */}
         <div className="flex items-center gap-2">
+          {inventoryAuditAvailable && <Button type="button" variant="outline" size="sm" onClick={()=>{if(scanPendingRef.current>0||productsSelected.length>0){toast({title:'Guardá el borrador o finalizá la venta antes de entrar al inventario.',variant:'error'});return}navigate('/realizar-inventario')}}>Realizar inventario</Button>}
           {allowInvoiceDrafts && (
             <Button
               type="button"
@@ -1920,6 +1855,9 @@ const Billing = () => {
             quoteReady ? mapVerifiedPricingLines(productsSelected, verifiedQuoteItems) : undefined
           }
           productSearchRef={productSearchRef}
+          scanResetKey={scanResetKey}
+          onScanPendingChange={handleScanPending}
+          scannerBlocked={confirmSaleOpen||checkClientModalOpen||isOpenDialogAfterInvoice||isDraftsModalOpen||isSaveDraftModalOpen||isSubmittingSale||!currentUser.sellerId}
           headerContent={
             <section className="flex-shrink-0 relative rounded-md shadow-xs px-3.5 py-2.5 border mb-0 before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:bg-sale-accent-strong before:rounded-t-md bg-card">
               <div className="flex justify-between items-center pb-2 border-b border-border/60">
@@ -2072,7 +2010,7 @@ const Billing = () => {
                     tabIndex={-1}
                     ref={buttonRef}
                     disabled={
-                      isSubmittingSale ||
+                      isSubmittingSale || scanPending>0 ||
                       (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
                     }
                     className="hidden lg:inline-flex w-full min-w-0 flex-wrap whitespace-normal bg-sale-accent text-sale-accent-foreground hover:bg-sale-accent/90 gap-x-2 gap-y-1 h-auto min-h-11 px-2 text-base font-black shadow-md border border-border">
@@ -2095,7 +2033,7 @@ const Billing = () => {
                 }}
                 type="button"
                 tabIndex={-1}
-                disabled={isSubmittingSale}
+                disabled={isSubmittingSale||scanPending>0}
                 className="w-full min-w-0 h-auto min-h-11 whitespace-normal px-2 text-sm font-bold bg-amber-400 hover:bg-amber-500 text-amber-950 border-0">
                 Realizar proforma
               </Button>
@@ -2117,7 +2055,7 @@ const Billing = () => {
                 type="button"
                 tabIndex={-1}
                 disabled={
-                  isSubmittingSale ||
+                  isSubmittingSale || scanPending>0 ||
                   isEditing ||
                   (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
                 }
@@ -2232,7 +2170,7 @@ const Billing = () => {
             type="button"
             className="min-h-11 bg-sale-accent text-sale-accent-foreground"
             disabled={
-              isSubmittingSale ||
+              isSubmittingSale || scanPending>0 ||
               (advancedPricing && isOnline && productsSelected.some(isBillableProduct) && !quoteReady)
             }
             onClick={() => buttonRef.current?.click()}>

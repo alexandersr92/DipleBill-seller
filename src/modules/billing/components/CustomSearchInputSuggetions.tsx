@@ -5,26 +5,33 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { IInvoiceProduct } from '@diplebill/core';
 import { addProductsToBilling } from '../slices/billingSlice';
 import { getBillingProductsApi } from '../services/billingApi';
-import { searchByBarcodeOffline, searchProductsOffline } from '@/modules/offline/productSearch';
+import { searchByBarcodeOffline, searchProductsOffline, searchExactScannerOffline } from '@/modules/offline/productSearch';
 import { store } from '@/store/store';
 import axios from 'axios';
 import { useToast } from '@/components/hooks/use-toast';
 import { isIPad } from '@/helpers/isIPad';
 import CameraBarcodeScanner from './CameraBarcodeScanner';
 import { formatQuantity } from '../helpers';
+import { BarcodeScanQueue, exactScanMatches, isNumericBarcode, isValidGtin } from '../helpers/barcodeScan';
 
 interface ISearchInputProps {
   tabIndex?: number;
   placeholder: string;
   inputRef?: RefObject<HTMLInputElement>;
   onProductAdded?: (productId: string) => void;
+  onScanPendingChange?: (pending:number)=>void;
+  scannerBlocked?:boolean;
+  scanResetKey?:number;
 }
 
 export default function CustomSearchInputSuggetions({
   tabIndex,
   placeholder,
   inputRef,
-  onProductAdded
+  onProductAdded,
+  onScanPendingChange,
+  scannerBlocked=false,
+  scanResetKey=0
 }: ISearchInputProps) {
   const { toast } = useToast();
   const storeId =
@@ -42,6 +49,90 @@ export default function CustomSearchInputSuggetions({
   const [searchByBarcode, setSearchByBarcode] = useState(false);
   const [showCamera] = useState(() => isIPad());
   const [scanSequence, setScanSequence] = useState(0);
+  const [scannerMode,setScannerMode]=useState(true);
+  const [pendingScans,setPendingScans]=useState(0);
+  const [scanStatus,setScanStatus]=useState('');
+  const [ambiguous,setAmbiguous]=useState<{code:string;products:IInvoiceProduct[]}|null>(null);
+  const pendingChoice=useRef<((value:IInvoiceProduct|null)=>void)|null>(null);
+  const latest=useRef({storeId,scanResetKey,scannerBlocked,onScanPendingChange,scannerMode});
+  latest.current={storeId,scanResetKey,scannerBlocked,onScanPendingChange,scannerMode};
+  const queue=useRef<BarcodeScanQueue|null>(null);
+  if(!queue.current)queue.current=new BarcodeScanQueue(n=>{setPendingScans(n);latest.current.onScanPendingChange?.(n)});
+  const idleTimer=useRef<number|null>(null);
+  const burst=useRef({last:0,count:0});
+  const globalBurst=useRef({last:0,buffer:''});
+  const cancelTimer=()=>{if(idleTimer.current!==null){window.clearTimeout(idleTimer.current);idleTimer.current=null}};
+  const resolveChoice=(p:IInvoiceProduct|null)=>{const resolve=pendingChoice.current;pendingChoice.current=null;setAmbiguous(null);resolve?.(p);inputRef?.current?.focus()};
+  useEffect(()=>{
+    queue.current?.cancel();
+    resolveChoice(null);cancelTimer();burst.current={last:0,count:0};globalBurst.current={last:0,buffer:''};
+    setSearchTerm('');setResults([]);setScanStatus('');
+    return()=>{
+      const resolve=pendingChoice.current;pendingChoice.current=null;resolve?.(null);queue.current?.cancel();cancelTimer();
+    };
+  },[storeId,scanResetKey]);
+  useEffect(()=>{
+    if(!scannerBlocked&&scannerMode){const t=window.setTimeout(()=>inputRef?.current?.focus(),0);return()=>window.clearTimeout(t)}
+  },[scannerBlocked,scannerMode,scanResetKey]);
+  const noPrice=(product:IInvoiceProduct)=>product.price===null||product.price===undefined||String(product.price)===''||!Number.isFinite(Number(product.price))||Number(product.price)<0;
+  const enqueueScan=(raw:string)=>{
+    const code=raw.trim();const ctx={...latest.current};
+    if(!code||!ctx.storeId||ctx.scannerBlocked||!ctx.scannerMode)return;
+    cancelTimer();
+    setSearchTerm('');setResults([]);setActiveIndex(-1);setSearchByBarcode(false);
+    inputRef?.current?.focus();
+    void queue.current?.enqueue(code,async(code,isCurrent)=>{
+      const stillCurrent=()=>isCurrent()&&latest.current.storeId===ctx.storeId&&latest.current.scanResetKey===ctx.scanResetKey;
+      try{
+        let matches:IInvoiceProduct[]=[];
+        const storeKey=ctx.storeId!;
+        if(!store.getState().offlineSlice.isOnline)matches=await searchExactScannerOffline(storeKey,code);
+        else{
+          try{
+            const res=await getBillingProductsApi({search:code,search_by:'barcode',storeId:storeKey});
+            const items=Array.isArray(res?.data)?res.data:[];
+            matches=exactScanMatches(items,code);
+            if(!matches.length){
+              const sku=await getBillingProductsApi({search:code,search_by:'sku',storeId:storeKey});
+              matches=exactScanMatches(Array.isArray(sku?.data)?sku.data:[],code);
+            }
+          }catch(e){if(axios.isAxiosError(e)&&!e.response)matches=await searchExactScannerOffline(storeKey,code);else throw e}
+        }
+        if(!stillCurrent())return;
+        if(!matches.length){setScanStatus('No encontrado: '+code);toast({title:'Código no encontrado: '+code,variant:'error'});return}
+        const product=matches.length===1?matches[0]:await new Promise<IInvoiceProduct|null>(resolve=>{pendingChoice.current=resolve;setAmbiguous({code,products:matches})});
+        if(!stillCurrent()||!product)return;
+        if(noPrice(product)){setScanStatus('Producto sin precio: '+product.name);toast({title:'Producto sin precio válido: '+product.name,variant:'error'});return}
+        if((product as IInvoiceProduct & {product_usage?:string}).product_usage==='supply'){setScanStatus('Insumo no vendible');return}
+        const price=Number(product.price);
+        dispatch(addProductsToBilling({...product,price,quantity:1,total:price,tax:0,grand_total:price,discount:0}));
+        setScanStatus('Agregado: '+product.name+' · +1 unidad');
+        if(!latest.current.scannerBlocked&&document.activeElement===inputRef?.current)inputRef?.current?.focus();
+      }catch(e){if(stillCurrent()){setScanStatus('Error leyendo '+code);toast({title:'No se pudo leer '+code,variant:'error'})}}
+    });
+  };
+  // Global capture only when the cashier is NOT editing an input or in a dialog.
+  // Scans in the search input are handled by its own Enter/Tab logic below.
+  const enqueueRef=useRef(enqueueScan);enqueueRef.current=enqueueScan;
+  useEffect(()=>{
+    const reset=()=>{globalBurst.current={last:0,buffer:''}};
+    const key=(e:globalThis.KeyboardEvent)=>{
+      const current=latest.current;
+      const target=e.target instanceof HTMLElement?e.target:null;
+      if(!current.scannerMode||current.scannerBlocked||e.repeat||e.ctrlKey||e.metaKey||e.altKey||target?.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=alertdialog]')||document.querySelector('[role=dialog][data-state=open],[role=alertdialog][data-state=open]')){reset();return}
+      const now=performance.now(),gap=now-globalBurst.current.last;
+      if(e.key==='Enter'||e.key==='Tab'){
+        const code=globalBurst.current.buffer;reset();
+        if(code.length>=3&&gap<100){e.preventDefault();e.stopPropagation();enqueueRef.current(code)}
+        return;
+      }
+      if(e.key.length!==1){reset();return}
+      globalBurst.current={last:now,buffer:gap<80?globalBurst.current.buffer+e.key:e.key};
+    };
+    window.addEventListener('keydown',key,true);window.addEventListener('blur',reset);document.addEventListener('visibilitychange',reset);
+    return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',reset);document.removeEventListener('visibilitychange',reset)}
+  },[]);
+
 
   const addProductToInvoice = (product: IInvoiceProduct) => {
     const cleanPrice = product.price ? parseFloat(product.price.toString()) : 0;
@@ -68,9 +159,12 @@ export default function CustomSearchInputSuggetions({
     setSearchByBarcode(false);
     setSearchTerm(value);
     setActiveIndex(-1);
+    cancelTimer();
+    if(scannerMode&&!scannerBlocked&&burst.current.count>=3&&isValidGtin(value.trim()))idleTimer.current=window.setTimeout(()=>enqueueRef.current(value),140);
   };
 
   const handleClearSearch = () => {
+    cancelTimer();
     setSearchByBarcode(false);
     setSearchTerm('');
     setResults([]);
@@ -79,50 +173,33 @@ export default function CustomSearchInputSuggetions({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const time=performance.now(),gap=time-burst.current.last;
+    const fast=burst.current.count>=3&&gap<100;
+    if(event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey){burst.current={last:time,count:gap<80?burst.current.count+1:1};}
     if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      event.stopPropagation();
+      cancelTimer();burst.current={last:0,count:0};
+      event.preventDefault();event.stopPropagation();
       setActiveIndex((prevIndex) => (prevIndex < results.length - 1 ? prevIndex + 1 : prevIndex));
     } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      event.stopPropagation();
+      cancelTimer();burst.current={last:0,count:0};
+      event.preventDefault();event.stopPropagation();
       setActiveIndex((prevIndex) => (prevIndex > 0 ? prevIndex - 1 : -1));
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter'||(event.key==='Tab'&&fast&&scannerMode&&!event.shiftKey)) {
       if (event.shiftKey) return;
-      event.preventDefault();
-      event.stopPropagation();
-
-      const normalizedSearch = searchTerm.trim().toLowerCase();
-      const exactMatch = results.find(
-        (product) =>
-          product.name.toLowerCase() === normalizedSearch ||
-          product.sku?.toLowerCase() === normalizedSearch ||
-          product.barcode?.toLowerCase() === normalizedSearch
-      );
-
-      const product =
-        exactMatch ?? (activeIndex >= 0 ? results[activeIndex] : undefined) ?? results[0];
-
-      if (product) {
-        const hasNoPrice =
-          product.price === null ||
-          product.price === undefined ||
-          String(product.price) === '' ||
-          isNaN(Number(product.price));
-        if (hasNoPrice) {
-          toast({
-            title: `El producto "${product.name}" no tiene precio configurado en el inventario "${product.inventory_name}" y no se puede facturar.`,
-            variant: 'error'
-          });
-          return;
-        }
-        addProductToInvoice(product);
+      cancelTimer();burst.current={last:0,count:0};
+      event.preventDefault();event.stopPropagation();
+      const raw=event.currentTarget.value.trim(),normalized=raw.toLowerCase();
+      const codeMatch=exactScanMatches(results,raw);
+      if(scannerMode&&!scannerBlocked&&activeIndex<0&&(fast||isNumericBarcode(raw)||codeMatch.length>0||(!results.length&&/[0-9]/.test(raw)&&!raw.includes(' ')))){
+        enqueueScan(raw);return;
       }
+      if(isLoading)return; // Never select stale or incomplete asynchronous search results.
+      const exactMatch=results.find(product=>product.name.toLowerCase()===normalized||product.sku?.toLowerCase()===normalized||product.barcode?.toLowerCase()===normalized);
+      const product=exactMatch??(activeIndex>=0?results[activeIndex]:undefined)??results[0];
+      if(product){if(noPrice(product)){toast({title:'El producto no tiene precio válido.',variant:'error'});return}addProductToInvoice(product)}
     } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setResults([]);
-      setActiveIndex(-1);
+      cancelTimer();burst.current={last:0,count:0};
+      event.preventDefault();event.stopPropagation();setResults([]);setActiveIndex(-1);
     }
   };
 
@@ -225,6 +302,12 @@ export default function CustomSearchInputSuggetions({
 
   return (
     <div className="relative w-full">
+      <div className="flex items-center gap-2 mb-1">
+        <button type="button" aria-pressed={scannerMode} className="rounded border px-2 py-1 text-[11px] font-semibold" onClick={()=>{cancelTimer();setScannerMode(v=>!v);if(!scannerMode)inputRef?.current?.focus()}}>{scannerMode?'Lector rápido: activo':'Lector rápido: desactivado'}</button>
+        {pendingScans>0&&<span role="status" className="text-xs text-muted-foreground">{pendingScans} lectura(s) en proceso</span>}
+      </div>
+      {scanStatus&&<p role="status" className="text-xs text-muted-foreground mb-1">{scanStatus}</p>}
+      {ambiguous&&<div className="rounded-md border p-2 mb-2 bg-popover" role="group" aria-label="Elegir almacén del código escaneado"><p className="text-xs font-medium">Código {ambiguous.code}: elegí el almacén antes de continuar.</p>{ambiguous.products.map(p=><button type="button" key={p.id||p.inventory_id} className="block w-full rounded border text-left px-2 py-1 mt-1 text-sm" onClick={()=>resolveChoice(p)}>{p.name} · {p.inventory_name} · {p.quantity} un.</button>)}<button type="button" className="text-xs underline mt-1" onClick={()=>resolveChoice(null)}>Omitir esta lectura</button></div>}
       <div className="flex flex-col group">
         <div className="w-full relative flex items-center rounded-lg border-2 border-border/80 bg-background shadow-xs hover:border-muted-foreground/40 focus-within:border-sale-accent focus-within:ring-2 focus-within:ring-sale-accent/15 transition-all duration-200">
           <div className="pl-3 pr-1 flex items-center pointer-events-none text-muted-foreground group-focus-within:text-sale-accent transition-colors">

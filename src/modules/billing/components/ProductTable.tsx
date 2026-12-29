@@ -47,6 +47,9 @@ interface IProductTableProps {
   productSearchRef?: RefObject<HTMLInputElement>;
   headerContent?: React.ReactNode;
   children?: React.ReactNode;
+  onScanPendingChange?: (pending:number)=>void;
+  scannerBlocked?:boolean;
+  scanResetKey?:number;
 }
 
 const ProductTable = ({
@@ -56,7 +59,8 @@ const ProductTable = ({
   verifiedLines = {},
   productSearchRef,
   headerContent,
-  children
+  children,
+  onScanPendingChange,scannerBlocked,scanResetKey
 }: IProductTableProps) => {
   const productsSelected = useAppSelector((state) => state.billingSlice.productsSelected);
   const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
@@ -356,6 +360,9 @@ const ProductTable = ({
                   tabIndex={7}
                   inputRef={productSearchRef}
                   onProductAdded={setPendingFocusProductId}
+                  onScanPendingChange={onScanPendingChange}
+                  scannerBlocked={scannerBlocked||isFreeModalOpen}
+                  scanResetKey={scanResetKey}
                 />
               </div>
               {allowFreeInvoiceItems && (

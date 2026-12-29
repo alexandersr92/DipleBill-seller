@@ -6,6 +6,7 @@ import Layout from '@/modules/layout';
 import PrivateRoute from '../modules/auth/components/PrivateRoute';
 import NotFound from '../modules/layout/404';
 import Billing from '@/modules/billing/containers';
+import InventoryAuditPage from '@/modules/billing/containers/InventoryAuditPage';
 import InvoiceList from '@/modules/billing/containers/invoiceList';
 import Invoice from '@/modules/billing/containers/invoice';
 import CreditPayments from '@/modules/billing/containers/CreditPayments';
@@ -96,6 +97,7 @@ export const Router = () => {
         }
       />
 
+      <Route path="/realizar-inventario" element={<PrivateRoute><Layout><InventoryAuditPage /></Layout></PrivateRoute>} />
       <Route
         path="*"
         element={

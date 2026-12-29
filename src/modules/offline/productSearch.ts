@@ -66,3 +66,11 @@ export const searchByBarcodeOffline = async (
     .toArray();
   return matches.filter(isSellable).map(toInvoiceProduct);
 };
+
+export const searchExactScannerOffline = async (storeId:string, barcode:string): Promise<IInvoiceProduct[]> => {
+  const code=barcode.trim().toLowerCase();
+  if(!code)return [];
+  const byBarcode=(await db.products.where('[store_id+barcode_lower]').equals([storeId,code]).toArray()).filter(isSellable);
+  const products=byBarcode.length?byBarcode:(await db.products.where('[store_id+sku_lower]').equals([storeId,code]).toArray()).filter(isSellable);
+  return products.map(toInvoiceProduct);
+};
