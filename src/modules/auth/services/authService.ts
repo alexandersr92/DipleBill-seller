@@ -88,6 +88,7 @@ async function logout(token: string) {
 async function validateToken(token: string): Promise<ValidateTokenResult> {
   try {
     const res = await axiosInstance.get<ValidateTokenResponse>('/v1/validateToken', {
+      timeout: 12000,
       headers: {
         Authorization: `Bearer ${token}`
       }

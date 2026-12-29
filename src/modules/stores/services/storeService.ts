@@ -33,7 +33,7 @@ async function updateStore(data: StoreForm, storeId: string): Promise<any> {
 
 export async function getAllStores(): Promise<any> {
   try {
-    const response = await axiosInstance.get('/v1/stores');
+    const response = await axiosInstance.get('/v1/stores', { timeout: 12000 });
     return response.data.data;
   } catch (error: unknown) {
     if (axios.isAxiosError(error)) {
@@ -47,7 +47,7 @@ export async function getAllStores(): Promise<any> {
 
 async function getStoreById(storeId: string, signal?: AbortSignal): Promise<any> {
   try {
-    const response = await axiosInstance.get(`/v1/stores/${storeId}`, { signal });
+    const response = await axiosInstance.get(`/v1/stores/${storeId}`, { signal, timeout: 12000 });
     return response.data;
   } catch (error: unknown) {
     if (axios.isAxiosError(error)) {

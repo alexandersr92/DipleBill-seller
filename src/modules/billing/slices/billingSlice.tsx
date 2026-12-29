@@ -72,7 +72,8 @@ export const billingSlice = createSlice({
 
       if (existProduct) {
         existProduct.quantity += 1;
-        existProduct.total = existProduct.quantity * (existProduct.price || 0);
+        existProduct.total = +(existProduct.quantity * (existProduct.price || 0)).toFixed(2);
+        existProduct.grand_total = +(existProduct.total - Number(existProduct.discount || 0) + Number(existProduct.tax || 0)).toFixed(2);
       } else {
         const rawPrice = action.payload.price ?? 0;
         const rawTotal = action.payload.total ?? 0;

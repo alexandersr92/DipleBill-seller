@@ -73,7 +73,8 @@ axiosInstance.interceptors.response.use(
     }
 
     // Error de red pura (sin respuesta del servidor): activar modo offline.
-    if (!error.response) {
+    const skipOfflineDetection = (error.config as { skipOfflineDetection?: boolean } | undefined)?.skipOfflineDetection;
+    if (!error.response && !skipOfflineDetection) {
       import('@/modules/offline/connectivity').then(({ reportNetworkError }) => {
         reportNetworkError();
       });

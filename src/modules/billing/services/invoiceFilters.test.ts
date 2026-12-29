@@ -126,3 +126,13 @@ it('preserva el precio manual, recalcula el subtotal y permite volver al precio 
   expect(state.productsSelected[0].price_source).toBeUndefined();
   expect(state.productsSelected[0]).toMatchObject({price:485,total:970,grand_total:970});
 });
+
+it('suma una unidad y actualiza todos los totales al escanear el mismo producto', async () => {
+  const {addProductsToBilling}=await import('../slices/billingSlice');
+  const item={id:'detail-1',product_id:'p1',inventory_id:'w1',name:'Cuaderno',price:100,quantity:1,total:100,grand_total:100,discount:0,tax:0};
+  let state=reducer(undefined,addProductsToBilling(item));
+  state=reducer(state,addProductsToBilling(item));
+  state=reducer(state,addProductsToBilling(item));
+  expect(state.productsSelected).toHaveLength(1);
+  expect(state.productsSelected[0]).toMatchObject({quantity:3,total:300,grand_total:300});
+});
