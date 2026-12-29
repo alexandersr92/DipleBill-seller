@@ -24,7 +24,7 @@
     ]
   },
   "dependencies": {
-    "@diplebill/core": "github:alexandersr92/diplebill-core#ef41249577533319eb4674e4274f7a7245bfa0dc",
+    "@diplebill/core": "github:alexandersr92/diplebill-core#842fe9a1c9ddefaad03b7d62e946e7532f1ab325",
     "@hookform/resolvers": "3.9.0",
     "@radix-ui/react-alert-dialog": "1.1.1",
     "@radix-ui/react-checkbox": "1.1.1",
