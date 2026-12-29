@@ -116,7 +116,6 @@ type PricingQuoteItem = {
   quantity?: number | string;
   price?: number | string;
   discount?: number | string;
-  cost?: number | string;
   promotion_id?: string | null;
   price_tier?: PriceTier;
   wholesale_tier_id?: string | null;
@@ -161,7 +160,7 @@ const buildInvoiceDetailsFromSelectedProducts = (
         inventory_id: product.item_type === 'free' ? null : (product.inventory_id ?? ''),
         quantity: product.quantity,
         price: (applied?.price ?? product.price) as never,
-        cost: Number(applied?.cost ?? product.cost ?? 0),
+        cost: product.cost ?? 0,
         total: product.total,
         sku: product.sku ?? '',
         price_tier: (applied?.price_tier ?? product.price_tier) as IInvoiceProduct['price_tier'],
