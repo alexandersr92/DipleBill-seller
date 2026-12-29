@@ -16,6 +16,7 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { currencyFormatter, formatQuantity } from '../helpers';
+import { cashReceived } from '../helpers/paymentMetadata';
 import InvoiceSkeleton from '../components/InvoiceSkeleton';
 import { useToast } from '@/components/hooks/use-toast';
 import { useAppDispatch } from '@/store/hooks';
@@ -222,7 +223,7 @@ const Invoice = () => {
                     className="h-10 border-gray-500 w-full text-xs font-semibold"
                     value={
                       invoice.method === 'CASH'
-                        ? `Pagó C$ ${invoice.payment_metadata.paid_nio || 0} + $${invoice.payment_metadata.paid_usd || 0} USD (Tasa ${invoice.payment_metadata.exchange_rate || 36.5}) | Vuelto: C$ ${invoice.payment_metadata.change_nio || 0}`
+                        ? `Pagó C$ ${cashReceived(invoice.payment_metadata).nio} + $${cashReceived(invoice.payment_metadata).usd} USD (Tasa ${invoice.payment_metadata.exchange_rate || 36.5}) | Vuelto: C$ ${invoice.payment_metadata.change_nio || 0}`
                         : invoice.method === 'TRANSFER'
                           ? `Banco: ${invoice.payment_metadata.bank} | Ref: ${invoice.payment_metadata.reference}`
                           : invoice.method === 'CARD'
@@ -231,7 +232,8 @@ const Invoice = () => {
                               ? (invoice.payment_metadata.payments || [])
                                   .map((p: any) => {
                                     if (p.method === 'CASH') {
-                                      return `Efectivo: C$ ${(p.amount || 0).toFixed(2)} (Recibido: C$ ${p.paid_nio || 0} + $${p.paid_usd || 0} USD, Vuelto: C$ ${p.change_nio || 0})`;
+                                      const received = cashReceived(p);
+                                      return `Efectivo: C$ ${Number(p.amount || 0).toFixed(2)} (Recibido: C$ ${received.nio} + $${received.usd} USD, Vuelto: C$ ${p.change_nio || 0})`;
                                     }
                                     if (p.method === 'TRANSFER') {
                                       return `Transf: C$ ${(p.amount || 0).toFixed(2)} (${p.bank} - Ref: ${p.reference})`;
