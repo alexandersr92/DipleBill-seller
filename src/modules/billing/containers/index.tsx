@@ -1,3 +1,4 @@
+import { hasManualPrice } from '../helpers/invoiceAmounts';
 import axios from 'axios';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -308,6 +309,7 @@ const Billing = () => {
           inventory_id: p.inventory_id || null,
           quantity: p.quantity,
           price: p.price,
+          manual_price: hasManualPrice(p),
           discount: stripAutomaticPricing(p).discount,
           tax: p.tax || 0
         }))
@@ -352,6 +354,7 @@ const Billing = () => {
             quantity: p.quantity,
             price_tier: priceTier,
             price: p.price,
+            manual_price: hasManualPrice(p),
             discount: stripAutomaticPricing(p).discount,
             tax: p.tax || 0
           }))
@@ -800,6 +803,7 @@ const Billing = () => {
             (product) =>
               ({
                 ...stripAutomaticPricing(product),
+                manual_price: product.item_type === 'free' ? undefined : !isOnline || hasManualPrice(product),
                 price_tier:
                   product.item_type === 'free' ? undefined : isOnline ? priceTier : 'retail'
               }) as any
@@ -1305,6 +1309,7 @@ const Billing = () => {
         .filter((product) => (product.item_type as string) !== 'gift')
         .map((product) => ({
           ...stripAutomaticPricing(product),
+          manual_price: product.item_type === 'free' ? undefined : !isOnline || hasManualPrice(product),
           price_tier: product.item_type === 'free' ? undefined : isOnline ? priceTier : 'retail',
           item_type: product.item_type || 'product',
           description: product.item_type === 'free' ? product.description || product.name : null,

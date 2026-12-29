@@ -1,4 +1,4 @@
-import { invoiceAmounts, type VerifiedPricingLine } from '../helpers/invoiceAmounts';
+import { hasManualPrice, invoiceAmounts, type VerifiedPricingLine } from '../helpers/invoiceAmounts';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -27,7 +27,8 @@ import {
   duplicateProduct,
   updateFreeInvoiceItem,
   updateInvoice,
-  updateProductField
+  updateProductField,
+  resetManualPrice
 } from '../slices/billingSlice';
 import { Input } from '@/components/ui/input';
 
@@ -56,6 +57,7 @@ const ProductTable = ({
   children
 }: IProductTableProps) => {
   const productsSelected = useAppSelector((state) => state.billingSlice.productsSelected);
+  const isOnline = useAppSelector((state) => state.offlineSlice.isOnline);
   const dispatch = useAppDispatch();
   const quantityInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const priceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -436,6 +438,7 @@ const ProductTable = ({
                   const pricedDifferently =
                     applied && Number(applied.price) !== Number(product.price);
                   const wholesaleApplied = applied?.price_tier === 'wholesale';
+                  const manual = hasManualPrice(product);
                   const appliedDiscount = Number(applied?.discount || 0);
                   return (
                     <TableRow className="hover:bg-muted/40 transition-colors" key={product.temp_id}>
@@ -495,7 +498,7 @@ const ProductTable = ({
                             min={0}
                             step={0.01}
                             className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
-                            value={product.price || ''}
+                            value={manual || product.item_type === 'free' ? (product.price ?? '') : (applied?.price ?? product.price ?? '')}
                             aria-label={`Precio base de ${product.name || product.description}`}
                             ref={(node) => {
                               priceInputRefs.current[product.temp_id ?? ''] = node;
@@ -518,7 +521,12 @@ const ProductTable = ({
                             }
                           />
                         </div>
-                        {(pricedDifferently || wholesaleApplied) && (
+                        {manual && product.item_type !== 'free' && (
+                          <div className="mt-1 text-[11px] text-muted-foreground">
+                            Precio manual {isOnline && <button type="button" className="underline text-sale-accent" onClick={() => dispatch(resetManualPrice(product.temp_id ?? ''))}>Restaurar</button>}
+                          </div>
+                        )}
+                        {!manual && (pricedDifferently || wholesaleApplied) && (
                           <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                             {wholesaleApplied
                               ? `Mayorista${applied.wholesale_tier_name ? ` · ${applied.wholesale_tier_name}` : ''}`
@@ -538,7 +546,7 @@ const ProductTable = ({
                             ref={(node) => {
                               totalInputRefs.current[product.temp_id ?? ''] = node;
                             }}
-                            value={product.total}
+                            value={manual || product.item_type === 'free' ? product.total : (applied?.total ?? product.total)}
                             aria-label={`Subtotal base de ${product.name || product.description}`}
                             onFocus={(e) => e.target.select()}
                             onKeyDown={(e) => {

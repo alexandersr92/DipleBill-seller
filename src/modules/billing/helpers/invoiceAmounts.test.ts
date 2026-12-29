@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  hasManualPrice,
   invoiceAmounts,
   mapVerifiedPricingLines,
   quotedInvoiceAmounts,
@@ -79,4 +80,10 @@ it('asocia los precios verificados a cada fila sin desplazar por regalías o con
   ];
   expect(mapVerifiedPricingLines(cart, quote)).toEqual({ a: quote[0], b: quote[2] });
   expect(mapVerifiedPricingLines(cart, quote.slice(0, 2))).toEqual({});
+});
+
+it('solo marca como manual un precio editado explícitamente o guardado con ese origen', () => {
+  expect(hasManualPrice({ pricing_snapshot: { price_source: 'manual' } })).toBe(true);
+  expect(hasManualPrice({ price_source: 'legacy_inventory' })).toBe(false);
+  expect(hasManualPrice({})).toBe(false);
 });
