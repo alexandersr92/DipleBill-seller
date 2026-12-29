@@ -40,6 +40,7 @@ interface IOrderSummary {
 
 interface IProductTableProps {
   sellType: string;
+  verifiedTotal?: number | null;
   productSearchRef?: RefObject<HTMLInputElement>;
   headerContent?: React.ReactNode;
   children?: React.ReactNode;
@@ -47,6 +48,7 @@ interface IProductTableProps {
 
 const ProductTable = ({
   sellType,
+  verifiedTotal,
   productSearchRef,
   headerContent,
   children
@@ -141,6 +143,8 @@ const ProductTable = ({
   });
 
   const { grandTotal, balance } = invoiceAmounts(orderSummary);
+  const displayTotal = verifiedTotal ?? grandTotal;
+  const displayBalance = verifiedTotal === null || verifiedTotal === undefined ? balance : Math.max(0, Math.round((verifiedTotal - (orderSummary.init_payment ?? 0)) * 100) / 100);
 
   const handleCheckboxChange = (productId: string) => {
     setSelectProducts((prevSelected) =>
@@ -631,7 +635,7 @@ const ProductTable = ({
                         type="number"
                         data-enter-next="#product-search"
                         className="pr-0 focus:pr-3 h-7 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none border-none w-2/3 float-right shadow-none text-right focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-theme_blue font-bold text-sm bg-transparent"
-                        max={grandTotal}
+                        max={displayTotal}
                         value={orderSummary.init_payment ?? 0}
                         onChange={handleInitPaymentChange}
                       />
@@ -665,7 +669,7 @@ const ProductTable = ({
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="text-base font-black text-theme_blue">
-                      {currencyFormatter({ currency: 'NIO', value: grandTotal })}
+                      {currencyFormatter({ currency: 'NIO', value: displayTotal })}
                     </span>
                   </TableCell>
                 </TableRow>
@@ -673,7 +677,7 @@ const ProductTable = ({
                   <TableRow>
                     <TableCell>Saldo pendiente</TableCell>
                     <TableCell className="text-right font-bold">
-                      {currencyFormatter({ currency: 'NIO', value: balance })}
+                      {currencyFormatter({ currency: 'NIO', value: displayBalance })}
                     </TableCell>
                   </TableRow>
                 )}

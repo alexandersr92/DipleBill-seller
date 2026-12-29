@@ -267,7 +267,7 @@ export const billingSlice = createSlice({
       state.editingInvoiceNumber = invoice.invoice_number;
 
       // Ordenar por sort_order para mantener el orden original
-      const details = [...invoice.invoice_details].sort(
+      const details = invoice.invoice_details.filter((detail) => (detail.item_type as string) !== 'gift').sort(
         (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
       );
 
@@ -283,6 +283,9 @@ export const billingSlice = createSlice({
 
         const isFree = detail.item_type === 'free' || (!detail.product_id && !detail.sku);
         return {
+          price_tier: (detail as { price_tier?: string }).price_tier,
+          promotion_id: (detail as { promotion_id?: string }).promotion_id,
+          pricing_snapshot: (detail as { pricing_snapshot?: unknown }).pricing_snapshot,
           id: detail.product_id || detail.id,
           product_id: isFree ? null : detail.product_id,
           item_type: isFree ? 'free' : 'product',
