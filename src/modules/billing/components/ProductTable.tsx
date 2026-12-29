@@ -109,7 +109,7 @@ const ProductTable = ({
           cost: item.cost,
           price: item.price,
           discount: item.discount,
-          tax: item.tax,
+          tax: item.tax
         })
       );
     } else {
@@ -127,7 +127,7 @@ const ProductTable = ({
           discount: item.discount,
           tax: item.tax,
           total: +(item.quantity * item.price).toFixed(2),
-          grand_total: +(item.quantity * item.price - item.discount + item.tax).toFixed(2),
+          grand_total: +(item.quantity * item.price - item.discount + item.tax).toFixed(2)
         } as unknown as IInvoiceProduct)
       );
     }
@@ -146,7 +146,10 @@ const ProductTable = ({
 
   const { grandTotal, balance } = invoiceAmounts(orderSummary);
   const displayTotal = verifiedTotal ?? grandTotal;
-  const displayBalance = verifiedTotal === null || verifiedTotal === undefined ? balance : Math.max(0, Math.round((verifiedTotal - (orderSummary.init_payment ?? 0)) * 100) / 100);
+  const displayBalance =
+    verifiedTotal === null || verifiedTotal === undefined
+      ? balance
+      : Math.max(0, Math.round((verifiedTotal - (orderSummary.init_payment ?? 0)) * 100) / 100);
 
   const handleCheckboxChange = (productId: string) => {
     setSelectProducts((prevSelected) =>
@@ -291,10 +294,7 @@ const ProductTable = ({
 
     setDiscountError(null);
     setOrderSummary((prevOrderSummary) => {
-      const { discount } = calculateTotalDiscount(
-        value.toString(),
-        prevOrderSummary.total
-      );
+      const { discount } = calculateTotalDiscount(value.toString(), prevOrderSummary.total);
 
       return {
         ...prevOrderSummary,
@@ -363,8 +363,7 @@ const ProductTable = ({
                     setEditingFreeItem(null);
                     setIsFreeModalOpen(true);
                   }}
-                  className="flex items-center gap-1.5 border-dashed border-primary/60 text-primary hover:bg-primary/5 min-h-11 shrink-0 font-medium"
-                >
+                  className="flex items-center gap-1.5 border-dashed border-primary/60 text-primary hover:bg-primary/5 min-h-11 shrink-0 font-medium">
                   <PlusCircle className="w-4 h-4" />
                   <span className="hidden sm:inline">Concepto libre</span>
                 </Button>
@@ -434,165 +433,186 @@ const ProductTable = ({
               <TableBody>
                 {productsSelected.map((product) => {
                   const applied = verifiedLines[product.temp_id ?? ''];
-                  const pricedDifferently = applied && Number(applied.price) !== Number(product.price);
+                  const pricedDifferently =
+                    applied && Number(applied.price) !== Number(product.price);
+                  const wholesaleApplied = applied?.price_tier === 'wholesale';
                   const appliedDiscount = Number(applied?.discount || 0);
                   return (
-                  <TableRow className="hover:bg-muted/40 transition-colors" key={product.temp_id}>
-                    <TableCell className="w-[40px] py-1 px-2 text-center">
-                      <Checkbox
-                        className="focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent"
-                        checked={selectProducts.includes(product.temp_id ?? '')}
-                        onClick={() => handleCheckboxChange(product.temp_id ?? '')}
-                      />
-                    </TableCell>
-                    <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
-                      {product.barcode || '--'}
-                    </TableCell>
-                    <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
-                      {product.sku || '--'}
-                    </TableCell>
-                    <TableCell className="py-1 px-2 text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <div className="font-semibold text-foreground leading-tight truncate max-w-[145px] xl:max-w-[220px]">
-                          {product.name || product.description}
+                    <TableRow className="hover:bg-muted/40 transition-colors" key={product.temp_id}>
+                      <TableCell className="w-[40px] py-1 px-2 text-center">
+                        <Checkbox
+                          className="focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent"
+                          checked={selectProducts.includes(product.temp_id ?? '')}
+                          onClick={() => handleCheckboxChange(product.temp_id ?? '')}
+                        />
+                      </TableCell>
+                      <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
+                        {product.barcode || '--'}
+                      </TableCell>
+                      <TableCell className="hidden 2xl:table-cell font-mono text-muted-foreground py-1 px-2 text-xs">
+                        {product.sku || '--'}
+                      </TableCell>
+                      <TableCell className="py-1 px-2 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <div className="font-semibold text-foreground leading-tight truncate max-w-[145px] xl:max-w-[220px]">
+                            {product.name || product.description}
+                          </div>
+                          {product.item_type === 'free' && (
+                            <span className="text-[10px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-300 rounded px-1 py-0 shrink-0">
+                              Concepto libre
+                            </span>
+                          )}
                         </div>
-                        {product.item_type === 'free' && (
-                          <span className="text-[10px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-300 rounded px-1 py-0 shrink-0">
-                            Concepto libre
-                          </span>
+                        <div className="max-w-[180px] truncate text-xs text-muted-foreground 2xl:hidden">
+                          {[product.sku, product.barcode].filter(Boolean).join(' · ')}
+                        </div>
+                        {product.inventory_name && (
+                          <div className="text-[10px] text-muted-foreground font-medium truncate">
+                            {product.inventory_name}
+                          </div>
                         )}
-                      </div>
-                      <div className="max-w-[180px] truncate text-xs text-muted-foreground 2xl:hidden">
-                        {[product.sku, product.barcode].filter(Boolean).join(' · ')}
-                      </div>
-                      {product.inventory_name && (
-                        <div className="text-[10px] text-muted-foreground font-medium truncate">
-                          {product.inventory_name}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center py-1 px-2 w-[160px]">
-                      <div className="flex justify-center">
-                        <CustomInputNumber
-                          productId={product.temp_id ?? ''}
-                          defaultValue={product.quantity}
-                          inputRef={(node) => {
-                            quantityInputRefs.current[product.temp_id ?? ''] = node;
-                          }}
-                          onQtyChange={(newQty) =>
-                            handleInputChange(product.temp_id ?? '', 'quantity', newQty)
-                          }
-                          onEnter={() => focusPriceInput(product.temp_id ?? '')}
-                        />
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center py-1 px-2 w-[120px]">
-                      <div className="flex justify-center">
-                        <Input
-                          tabIndex={-1}
-                          type="number"
-                          min={0}
-                          step={0.01}
-                          className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
-                          value={product.price || ''}
-                          aria-label={`Precio base de ${product.name || product.description}`}
-                          ref={(node) => {
-                            priceInputRefs.current[product.temp_id ?? ''] = node;
-                          }}
-                          onFocus={(e) => e.target.select()}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              if (e.shiftKey) return;
-                              e.preventDefault();
-                              e.stopPropagation();
-                              focusTotalInput(product.temp_id ?? '');
+                      </TableCell>
+                      <TableCell className="text-center py-1 px-2 w-[160px]">
+                        <div className="flex justify-center">
+                          <CustomInputNumber
+                            productId={product.temp_id ?? ''}
+                            defaultValue={product.quantity}
+                            inputRef={(node) => {
+                              quantityInputRefs.current[product.temp_id ?? ''] = node;
+                            }}
+                            onQtyChange={(newQty) =>
+                              handleInputChange(product.temp_id ?? '', 'quantity', newQty)
                             }
-                          }}
-                          onChange={(e) =>
-                            handleInputChange(
-                              product.temp_id ?? '',
-                              'price',
-                              parseFloat(e.target.value) || 0
-                            )
-                          }
-                        />
-                      </div>
-                      {pricedDifferently && <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">{applied.price_tier === 'wholesale' ? 'Mayorista' : 'Aplicado'}: {currencyFormatter({ currency: 'NIO', value: Number(applied.price) })}</div>}
-                    </TableCell>
-                    <TableCell className="text-center py-1 px-2 w-[120px]">
-                      <div className="flex justify-center">
-                        <Input
-                          tabIndex={-1}
-                          type="number"
-                          min={0}
-                          step={0.01}
-                          className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
-                          ref={(node) => {
-                            totalInputRefs.current[product.temp_id ?? ''] = node;
-                          }}
-                          value={product.total}
-                          aria-label={`Subtotal base de ${product.name || product.description}`}
-                          onFocus={(e) => e.target.select()}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              if (e.shiftKey) return;
-                              e.preventDefault();
-                              e.stopPropagation();
-                              focusProductSearch();
-                            }
-                          }}
-                          onChange={(e) =>
-                            handleInputChange(
-                              product.temp_id ?? '',
-                              'total',
-                              parseFloat(e.target.value) || 0
-                            )
-                          }
-                        />
-                      </div>
-                      {applied && (pricedDifferently || appliedDiscount > 0) && (
-                        <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {appliedDiscount > 0 && <div>−{currencyFormatter({ currency: 'NIO', value: appliedDiscount })}{applied.promotion_id ? ' promo' : ' desc.'}</div>}
-                          <div>A cobrar: {currencyFormatter({ currency: 'NIO', value: Number(applied.grand_total ?? applied.total ?? 0) })}</div>
+                            onEnter={() => focusPriceInput(product.temp_id ?? '')}
+                          />
                         </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center py-1 px-2 flex gap-1 justify-center items-center">
-                      {product.item_type === 'free' && (
+                      </TableCell>
+                      <TableCell className="text-center py-1 px-2 w-[120px]">
+                        <div className="flex justify-center">
+                          <Input
+                            tabIndex={-1}
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
+                            value={product.price || ''}
+                            aria-label={`Precio base de ${product.name || product.description}`}
+                            ref={(node) => {
+                              priceInputRefs.current[product.temp_id ?? ''] = node;
+                            }}
+                            onFocus={(e) => e.target.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                if (e.shiftKey) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                focusTotalInput(product.temp_id ?? '');
+                              }
+                            }}
+                            onChange={(e) =>
+                              handleInputChange(
+                                product.temp_id ?? '',
+                                'price',
+                                parseFloat(e.target.value) || 0
+                              )
+                            }
+                          />
+                        </div>
+                        {(pricedDifferently || wholesaleApplied) && (
+                          <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            {wholesaleApplied
+                              ? `Mayorista${applied.wholesale_tier_name ? ` · ${applied.wholesale_tier_name}` : ''}`
+                              : 'Aplicado'}
+                            : {currencyFormatter({ currency: 'NIO', value: Number(applied.price) })}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center py-1 px-2 w-[120px]">
+                        <div className="flex justify-center">
+                          <Input
+                            tabIndex={-1}
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            className="h-7.5 w-20 text-center focus-visible:ring-1 focus-visible:ring-offset-0 focus-visible:ring-sale-accent font-medium text-xs sm:text-sm [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none bg-background/50 border border-input px-1 py-0.5"
+                            ref={(node) => {
+                              totalInputRefs.current[product.temp_id ?? ''] = node;
+                            }}
+                            value={product.total}
+                            aria-label={`Subtotal base de ${product.name || product.description}`}
+                            onFocus={(e) => e.target.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                if (e.shiftKey) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                focusProductSearch();
+                              }
+                            }}
+                            onChange={(e) =>
+                              handleInputChange(
+                                product.temp_id ?? '',
+                                'total',
+                                parseFloat(e.target.value) || 0
+                              )
+                            }
+                          />
+                        </div>
+                        {applied && (pricedDifferently || appliedDiscount > 0) && (
+                          <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            {appliedDiscount > 0 && (
+                              <div>
+                                −{currencyFormatter({ currency: 'NIO', value: appliedDiscount })}
+                                {applied.promotion_id ? ' promo' : ' desc.'}
+                              </div>
+                            )}
+                            <div>
+                              A cobrar:{' '}
+                              {currencyFormatter({
+                                currency: 'NIO',
+                                value: Number(applied.grand_total ?? applied.total ?? 0)
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center py-1 px-2 flex gap-1 justify-center items-center">
+                        {product.item_type === 'free' && (
+                          <Button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => {
+                              setEditingFreeItem(product);
+                              setIsFreeModalOpen(true);
+                            }}
+                            variant={'ghost'}
+                            className="hover:bg-amber-500 hover:text-white text-amber-600 w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
+                            title="Editar concepto libre">
+                            <Edit2 strokeWidth="1.5" className="w-4 h-4" />
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           tabIndex={-1}
-                          onClick={() => {
-                            setEditingFreeItem(product);
-                            setIsFreeModalOpen(true);
-                          }}
+                          onClick={() => handleDeleteAddedProduct(product.temp_id ?? '')}
                           variant={'ghost'}
-                          className="hover:bg-amber-500 hover:text-white text-amber-600 w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
-                          title="Editar concepto libre">
-                          <Edit2 strokeWidth="1.5" className="w-4 h-4" />
+                          className="hover:bg-destructive hover:text-destructive-foreground text-destructive w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
+                          title="Eliminar fila">
+                          <Trash strokeWidth="1.5" className="w-4 h-4" />
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => handleDeleteAddedProduct(product.temp_id ?? '')}
-                        variant={'ghost'}
-                        className="hover:bg-destructive hover:text-destructive-foreground text-destructive w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
-                        title="Eliminar fila">
-                        <Trash strokeWidth="1.5" className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => dispatch(duplicateProduct(product.temp_id ?? ''))}
-                        variant={'ghost'}
-                        className="hover:bg-accent hover:text-foreground text-muted-foreground w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
-                        title="Duplicar">
-                        <Copy strokeWidth="1.5" className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ); })}
+                        <Button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => dispatch(duplicateProduct(product.temp_id ?? ''))}
+                          variant={'ghost'}
+                          className="hover:bg-accent hover:text-foreground text-muted-foreground w-11 h-11 xl:w-8 xl:h-8 p-0 rounded-md transition-colors"
+                          title="Duplicar">
+                          <Copy strokeWidth="1.5" className="w-4 h-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
