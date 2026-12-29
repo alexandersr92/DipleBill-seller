@@ -148,16 +148,31 @@ export const billingSlice = createSlice({
       state.productsSelected = state.productsSelected.map((product) => {
         if (product.temp_id !== id) return product;
 
-        const updatedProduct = { ...product, [field]: value };
+        const updatedProduct = { ...product, [field]: field === 'price' ? Math.max(0,value) : value };
 
         const currentQuantity = updatedProduct.quantity || 0;
         const currentPrice = updatedProduct.price || 0;
         const currentDiscount = updatedProduct.discount || 0;
 
+        if ((field === 'price' || field === 'total') && product.item_type !== 'free') {
+          // A change to either editable amount sets an explicit per-line retail override.
+          // Keep any saved promotion_discount so submission can strip it, not apply twice.
+          updatedProduct.price_source = 'manual';
+          const prior = product.pricing_snapshot as (NonNullable<IInvoiceProduct['pricing_snapshot']> & { price_before_manual?: number }) | null | undefined;
+          updatedProduct.pricing_snapshot = {
+            ...prior,
+            ...(prior?.price_source === 'manual' ? {} : { price_before_manual: Number(product.price || 0) }),
+            price_source: 'manual'
+          };
+          updatedProduct.price_tier = 'retail';
+        }
         if (field === 'total') {
-          const total = +value.toFixed(2);
-          updatedProduct.total = total;
-          updatedProduct.grand_total = +(total - currentDiscount + Number(updatedProduct.tax || 0)).toFixed(2);
+          const total = +Math.max(0, value).toFixed(2);
+          if (currentQuantity > 0) {
+            updatedProduct.price = +(total / currentQuantity).toFixed(2);
+          }
+          updatedProduct.total = +(Number(updatedProduct.price || 0) * currentQuantity).toFixed(2);
+          updatedProduct.grand_total = +(updatedProduct.total - currentDiscount + Number(updatedProduct.tax || 0)).toFixed(2);
         } else if (field === 'quantity' || field === 'price') {
           const total = +(currentQuantity * currentPrice).toFixed(2);
           updatedProduct.total = total;
@@ -169,6 +184,23 @@ export const billingSlice = createSlice({
 
         return updatedProduct;
       });
+    },
+
+    resetManualPrice: (state, action: PayloadAction<string>) => {
+      const product = state.productsSelected.find((p) => p.temp_id === action.payload);
+      if (product) {
+        product.price_source = undefined;
+        const snapshot = product.pricing_snapshot as (NonNullable<IInvoiceProduct['pricing_snapshot']> & { price_before_manual?: number }) | null | undefined;
+        if (snapshot) {
+          snapshot.price_source = undefined;
+          if (snapshot.price_before_manual !== undefined) {
+            product.price = snapshot.price_before_manual;
+            product.total = +(product.price * product.quantity).toFixed(2);
+            product.grand_total = +(product.total - Number(product.discount || 0) + Number(product.tax || 0)).toFixed(2);
+            delete snapshot.price_before_manual;
+          }
+        }
+      }
     },
 
     updateFreeInvoiceItem: (
@@ -442,6 +474,7 @@ export const {
   resetProductsInvoice,
   loadProductsToBilling,
   updateProductField,
+  resetManualPrice,
   updateFreeInvoiceItem,
   updateInvoice,
   clearInvoice,

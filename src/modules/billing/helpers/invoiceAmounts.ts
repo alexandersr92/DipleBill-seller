@@ -29,6 +29,14 @@ export function quotedInvoiceAmounts(
   });
 }
 
+// A manual amount is a deliberate cashier edit, not just a stale catalog price.
+export function hasManualPrice(product: {
+  price_source?: string | null;
+  pricing_snapshot?: { price_source?: string | null } | null;
+}) {
+  return product.pricing_snapshot?.price_source === 'manual' || product.price_source === 'manual';
+}
+
 export function stripAutomaticPricing<
   T extends {
     discount?: number;

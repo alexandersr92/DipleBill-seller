@@ -110,3 +110,19 @@ it('conserva producto y concepto independiente al agregar, editar y quitar', asy
     expect(state.productsSelected[0]).toMatchObject(product);
   }
 });
+
+it('preserva el precio manual, recalcula el subtotal y permite volver al precio de catálogo', async () => {
+  const { loadProductsToBilling, updateProductField, resetManualPrice } = await import('../slices/billingSlice');
+  let state = reducer(undefined, loadProductsToBilling([{id:'p',product_id:'p',name:'Producto demo',quantity:1,price:485,total:485,grand_total:485,discount:0,tax:0}]));
+  const id=state.productsSelected[0].temp_id!;
+  state=reducer(state,updateProductField({id,field:'price',value:550}));
+  expect(state.productsSelected[0]).toMatchObject({price:550,total:550,grand_total:550,pricing_snapshot:{price_source:'manual'}});
+  state=reducer(state,updateProductField({id,field:'quantity',value:2}));
+  expect(state.productsSelected[0]).toMatchObject({price:550,total:1100,grand_total:1100});
+  state=reducer(state,updateProductField({id,field:'total',value:1000}));
+  expect(state.productsSelected[0]).toMatchObject({price:500,total:1000,grand_total:1000});
+  state=reducer(state,resetManualPrice(id));
+  expect(state.productsSelected[0].pricing_snapshot?.price_source).toBeUndefined();
+  expect(state.productsSelected[0].price_source).toBeUndefined();
+  expect(state.productsSelected[0]).toMatchObject({price:485,total:970,grand_total:970});
+});
