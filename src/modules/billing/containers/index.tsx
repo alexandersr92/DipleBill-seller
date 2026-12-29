@@ -54,7 +54,7 @@ import { InferType } from 'yup';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { createBilling, replaceInvoice } from '../services/billingThunks';
-import { IInvoiceProduct, ISingleInvoice, PAYMENT_METHODS } from '@diplebill/core';
+import { IInvoiceProduct, ISingleInvoice, PAYMENT_METHODS, type PriceTier } from '@diplebill/core';
 import { SELL_TYPES } from '../types';
 import { useToast } from '@/components/hooks/use-toast';
 import {
@@ -103,7 +103,8 @@ import {
   mapVerifiedPricingLines,
   quotedInvoiceAmounts,
   requiresOnlineReprice,
-  stripAutomaticPricing
+  stripAutomaticPricing,
+  type VerifiedPricingLine
 } from '../helpers/invoiceAmounts';
 
 type FormValues = InferType<typeof billingSchema>;
@@ -115,8 +116,9 @@ type PricingQuoteItem = {
   quantity?: number | string;
   price?: number | string;
   discount?: number | string;
+  cost?: number | string;
   promotion_id?: string | null;
-  price_tier?: string;
+  price_tier?: PriceTier;
   wholesale_tier_id?: string | null;
   wholesale_tier_name?: string | null;
   price_source?: string | null;
@@ -141,25 +143,35 @@ const isBillableProduct = (product: IInvoiceProduct) =>
 // locally so the printed receipt always matches what's on screen.
 const buildInvoiceDetailsFromSelectedProducts = (
   invoice: ISingleInvoice,
-  selectedProducts: IInvoiceProduct[]
+  selectedProducts: IInvoiceProduct[],
+  verifiedLines: Record<string, VerifiedPricingLine> = {}
 ): ISingleInvoice => {
   if (!selectedProducts.length) return invoice;
 
   return {
     ...invoice,
-    invoice_details: selectedProducts.map((product) => ({
-      id: product.temp_id ?? '',
-      item_type: product.item_type || 'product',
-      description: product.description || (product.item_type === 'free' ? product.name : null),
-      product_id: product.item_type === 'free' ? null : product.product_id,
-      product_name: product.name,
-      inventory_id: product.item_type === 'free' ? null : (product.inventory_id ?? ''),
-      quantity: product.quantity,
-      price: product.price as never,
-      cost: product.cost ?? 0,
-      total: product.total,
-      sku: product.sku ?? ''
-    }))
+    invoice_details: selectedProducts.map((product) => {
+      const applied = verifiedLines[product.temp_id ?? ''];
+      return {
+        id: product.temp_id ?? '',
+        item_type: product.item_type || 'product',
+        description: product.description || (product.item_type === 'free' ? product.name : null),
+        product_id: product.item_type === 'free' ? null : product.product_id,
+        product_name: product.name,
+        inventory_id: product.item_type === 'free' ? null : (product.inventory_id ?? ''),
+        quantity: product.quantity,
+        price: (applied?.price ?? product.price) as never,
+        cost: Number(applied?.cost ?? product.cost ?? 0),
+        total: product.total,
+        sku: product.sku ?? '',
+        price_tier: (applied?.price_tier ?? product.price_tier) as IInvoiceProduct['price_tier'],
+        wholesale_tier_id: applied?.wholesale_tier_id,
+        wholesale_tier_name: applied?.wholesale_tier_name,
+        pricing_snapshot:
+          (applied?.pricing_snapshot as IInvoiceProduct['pricing_snapshot']) ??
+          product.pricing_snapshot
+      };
+    })
   };
 };
 
@@ -1317,7 +1329,11 @@ const Billing = () => {
         ).unwrap();
         orderedInvoice = response.invoice?.invoice_details?.length
           ? response.invoice
-          : buildInvoiceDetailsFromSelectedProducts(response.invoice, productsSelected);
+          : buildInvoiceDetailsFromSelectedProducts(
+              response.invoice,
+              productsSelected,
+              mapVerifiedPricingLines(productsSelected, verifiedQuoteItems)
+            );
 
         toast({
           title: 'Factura editada y reemplazada exitosamente!',
@@ -1332,7 +1348,11 @@ const Billing = () => {
         const response = await dispatch(createBilling(invoice as any)).unwrap();
         orderedInvoice = response.data?.invoice_details?.length
           ? response.data
-          : buildInvoiceDetailsFromSelectedProducts(response.data, productsSelected);
+          : buildInvoiceDetailsFromSelectedProducts(
+              response.data,
+              productsSelected,
+              mapVerifiedPricingLines(productsSelected, verifiedQuoteItems)
+            );
 
         toast({
           title: 'Venta realizada exitosamente!',
@@ -1953,7 +1973,9 @@ const Billing = () => {
                           setValue('client_id', client.id);
                           setValue('client_name', client.name);
                           setIsClientSelected(true);
-                          setPriceTier('retail');
+                          setPriceTier(
+                            client.wholesale_tier_id || client.wholesaler ? 'wholesale' : 'retail'
+                          );
                         }}
                         onAfterSelect={() => focusElement(productSearchRef.current)}
                         placeholder="Seleccionar Cliente"

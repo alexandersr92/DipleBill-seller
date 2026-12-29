@@ -44,7 +44,7 @@ export function stripAutomaticPricing<
 }
 
 export function requiresOnlineReprice(product: {
-  price_tier?: string;
+  price_tier?: 'retail' | 'wholesale' | 'promotion' | 'gift';
   promotion_id?: string | null;
   pricing_snapshot?: {
     promotion_id?: string | null;
@@ -70,6 +70,7 @@ export type VerifiedPricingLine = {
   grand_total?: number | string;
   total?: number | string;
   price_tier?: string;
+  cost?: number | string;
   promotion_id?: string | null;
   wholesale_tier_id?: string | null;
   wholesale_tier_name?: string | null;
